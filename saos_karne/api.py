@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import requests
+
+
+API_URL = "https://www.saos.org.pl/api"
+HEADERS = {"User-Agent": "Mozilla/5.0 (SAOS appellate judgment analysis)"}
+
+
+@dataclass
+class SaosClient:
+    cache_dir: Path
+    pause: float = 0.4
+    retries: int = 5
+
+    def __post_init__(self) -> None:
+        if self.pause < 0:
+            raise ValueError("pause must not be negative")
+        if self.retries < 1:
+            raise ValueError("retries must be greater than zero")
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+
+    def get_json(self, url: str, params: dict[str, Any] | None = None) -> Any:
+        cache_key = hashlib.md5(
+            (url + json.dumps(params, sort_keys=True)).encode()
+        ).hexdigest()
+        cache_file = self.cache_dir / f"{cache_key}.json"
+        if cache_file.exists():
+            return json.loads(cache_file.read_text(encoding="utf-8"))
+
+        delay = 1
+        last_error: Exception | None = None
+        for attempt in range(self.retries):
+            try:
+                response = requests.get(
+                    url, params=params, headers=HEADERS, timeout=60
+                )
+                if response.status_code == 429 or response.status_code >= 500:
+                    raise requests.HTTPError(f"status {response.status_code}")
+                response.raise_for_status()
+                data = response.json()
+                cache_file.write_text(
+                    json.dumps(data, ensure_ascii=False), encoding="utf-8"
+                )
+                time.sleep(self.pause)
+                return data
+            except (requests.RequestException, ValueError) as error:
+                last_error = error
+                print(f"  ! Request failed ({error}); retrying in {delay}s")
+                if attempt + 1 < self.retries:
+                    time.sleep(delay)
+                    delay *= 2
+
+        raise RuntimeError(f"Failed to fetch {url} with parameters {params}") from last_error
+
+    def search(self, **params: Any) -> dict[str, Any]:
+        return self.get_json(f"{API_URL}/search/judgments", params)
+
+    def judgment(self, judgment_id: int | str) -> dict[str, Any]:
+        return self.get_json(f"{API_URL}/judgments/{judgment_id}")
