@@ -109,6 +109,10 @@ python .\eksploracja_sa_karne.py --mode explore-uk2
 Domyślnie wczytywane są pliki z `results\uk2\`, a wyniki trafiają do
 `results\uk2_exploration.csv` i `results\uk2_exploration_summary.txt`.
 Opcje `--uk2-output-dir` i `--output-dir` pozwalają wskazać inne katalogi.
+Eksploracja obejmuje wyłącznie pliki, które zawierają poprawny formularz
+`formularz_uk2`; pliki bez formularza i niepoprawne JSON-y nie trafiają do CSV.
+Jeśli istnieje [results/all_files](/Users/anton/Desktop/python różne/PDS/results/all_files),
+a nie ma `results/uk2`, domyślna komenda używa tego katalogu automatycznie.
 
 Jeśli chcesz rozdzielić wyłącznie pliki z znalezionym formularzem UK 2 według
 lat, domyślnie kopiując, bez usuwania plików źródłowych:
@@ -123,6 +127,18 @@ Pliki trafiają do `results\uk2_by_year\<rok>\`. Dla świadomego przeniesienia
 ```powershell
 python .\eksploracja_sa_karne.py --mode organize-uk2 --move-uk2
 ```
+
+Aby wyszukać sądowe wyroki I instancji z formularzy UK 2 w API SAOS:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode match-lower-court --workers 4
+```
+
+Domyślnie sygnatury są odfiltrowane do unikatowych przypadków. Wyniki trafiają
+do `results\uk2_lower_court_saos.csv` i
+`results\uk2_lower_court_saos_summary.txt`. Zapytania korzystają z cache API.
+Nie znalezionych w SAOS wyroków nie może automatycznie zastąpić Portal
+Orzeczeń, jeśli nie udostępnia publicznego API.
 
 Pozostałe opcje sterujące obejmują `--page-size`, `--max-per-page`, `--pause`,
 `--retries`, `--workers`, `--year`, `--court`, `--cache-dir` i `--output-dir`.

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from saos_karne.cli import (
     explore_uk2_json,
+    match_lower_court_in_saos,
     organize_uk2_json,
     parse_cached_appeals,
     parse_results_file,
@@ -15,6 +16,70 @@ from saos_karne.api import API_URL, SaosClient
 
 
 class Uk2JsonOutputTests(unittest.TestCase):
+    def test_match_lower_court_in_saos_deduplicates_and_writes_csv(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            uk2_dir = root / "uk2"
+            uk2_dir.mkdir()
+            cache_dir = root / "cache"
+            cache_dir.mkdir()
+            form = {
+                "metadane": {
+                    "id": 42,
+                    "sygnatura": "II AKa 10/24",
+                },
+                "formularz_uk2": {
+                    "czesc_wstepna": {
+                        "wyrok_sadu_pierwszej_instancji": {
+                            "sad": "Sądu Okręgowego w Warszawie",
+                            "sygnatura": "IV K 20/23",
+                            "data": "2023-01-02",
+                        }
+                    }
+                },
+            }
+            (uk2_dir / "42.json").write_text(
+                json.dumps(form),
+                encoding="utf-8",
+            )
+            (uk2_dir / "duplicate.json").write_text(
+                json.dumps(form),
+                encoding="utf-8",
+            )
+
+            client = SaosClient(cache_dir=cache_dir)
+            search_url = f"{API_URL}/search/judgments"
+            search_file = client._cache_file(
+                search_url,
+                {"caseNumber": "IV K 20/23", "pageSize": 50},
+            )
+            search_file.write_text(
+                json.dumps({
+                    "items": [{
+                        "id": 99,
+                        "judgmentType": "SENTENCE",
+                        "division": {
+                            "court": {"name": "Sąd Okręgowy w Warszawie"}
+                        },
+                    }]
+                }),
+                encoding="utf-8",
+            )
+
+            count, csv_path, summary_path = match_lower_court_in_saos(
+                uk2_dir,
+                cache_dir,
+                root / "results",
+                workers=1,
+            )
+            csv_text = csv_path.read_text(encoding="utf-8")
+            summary_text = summary_path.read_text(encoding="utf-8")
+
+            self.assertEqual(count, 1)
+            self.assertIn("IV K 20/23", csv_text)
+            self.assertIn("Found directly in SAOS: 1", summary_text)
+            self.assertTrue(summary_path.is_file())
+
     def test_organize_uk2_json_copies_only_forms_by_year(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
@@ -101,8 +166,8 @@ class Uk2JsonOutputTests(unittest.TestCase):
 
         self.assertEqual(processed, 2)
         self.assertIn("II AKa 10/24", csv_text)
-        self.assertIn("niepoprawny JSON", csv_text)
-        self.assertIn("Niepoprawne JSON-y lub wartości: 1", summary_text)
+        self.assertNotIn("niepoprawny JSON", csv_text)
+        self.assertIn("Wykluczone z tabeli: 1", summary_text)
         self.assertIn("Pliki z formularzem UK 2: 1", summary_text)
 
     def test_writes_parser_result_to_file_named_by_saos_id(self) -> None:

@@ -37,6 +37,7 @@ Najważniejsze funkcje są pogrupowane według odpowiedzialności:
 | `parse_results_file()` | Bierze listę ID z CSV, a pełne dane orzeczeń z cache. |
 | `explore_uk2_json()` | Łączy JSON-y UK 2 w tabelę CSV i podsumowanie częstości. |
 | `organize_uk2_json()` | Kopiuje albo przenosi JSON-y UK 2 do podfolderów według roku. |
+| `match_lower_court_in_saos()` | Dopasowuje unikatowe wyroki I instancji z UK 2 do API SAOS. |
 | `write_uk2_json()` | Zapisuje wynik parsera UK 2 dla jednego orzeczenia. |
 | `main()` | Łączy parsowanie argumentów, walidację i uruchomienie. |
 

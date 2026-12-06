@@ -14,11 +14,12 @@ from .analysis import (
     ScanResult,
     _judgment_matches_filters,
     analyze_judgment,
+    find_judgment_in_saos,
     scan_appeals,
 )
 from .api import API_URL, SaosClient
 from .reports import write_analysis_reports, write_count_report
-from .text import repertory
+from .text import _nominative_court_name, repertory
 from uk2_parser import parse_judgment
 
 
@@ -200,6 +201,7 @@ def explore_uk2_json(
     invalid_count = 0
     form_count = 0
     error_count = 0
+    excluded_count = 0
     processed_count = 0
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -213,11 +215,11 @@ def explore_uk2_json(
                 result = json.loads(json_file.read_text(encoding="utf-8"))
             except (json.JSONDecodeError, UnicodeDecodeError):
                 invalid_count += 1
-                writer.writerow({"id": json_file.stem, "blad": "niepoprawny JSON"})
+                excluded_count += 1
                 continue
             if not isinstance(result, dict):
                 invalid_count += 1
-                writer.writerow({"id": json_file.stem, "blad": "JSON nie jest obiektem"})
+                excluded_count += 1
                 continue
 
             metadata = result.get("metadane") or {}
@@ -227,6 +229,14 @@ def explore_uk2_json(
                 metadata = {}
             if not isinstance(form, dict):
                 form = {}
+
+            if not form:
+                excluded_count += 1
+                if error:
+                    error_count += 1
+                else:
+                    invalid_count += 1
+                continue
 
             row: dict[str, Any] = {
                 "id": metadata.get("id") or json_file.stem,
@@ -240,10 +250,7 @@ def explore_uk2_json(
                 "blad": error,
             }
 
-            if form:
-                form_count += 1
-            if error:
-                error_count += 1
+            form_count += 1
 
             court = metadata.get("sad")
             if court:
@@ -331,9 +338,10 @@ def explore_uk2_json(
     lines = [
         f"Skanowane pliki JSON: {processed_count}",
         f"Poprawne obiekty: {processed_count - invalid_count}",
-        f"Niepoprawne JSON-y lub wartości: {invalid_count}",
         f"Pliki z formularzem UK 2: {form_count}",
-        f"Pliki z polem blad: {error_count}",
+        f"Wykluczone z tabeli: {excluded_count}",
+        f"  Niepoprawne JSON-y lub wartości: {invalid_count}",
+        f"  Bez formularza, z polem blad: {error_count}",
     ]
     lines.extend(counter_lines("Sądy", courts))
     lines.extend(counter_lines("Rok orzeczenia", years))
@@ -405,6 +413,174 @@ def organize_uk2_json(
     return copied_count, summary_path
 
 
+def match_lower_court_in_saos(
+    uk2_dir: Path,
+    cache_dir: Path,
+    output_dir: Path,
+    *,
+    pause: float = 0.4,
+    retries: int = 5,
+    workers: int = 4,
+) -> tuple[int, Path, Path]:
+    """Wyszukuje wyroki I instancji z UK 2 w API SAOS po sygnaturze."""
+    if not uk2_dir.is_dir():
+        raise FileNotFoundError(f"UK 2 JSON directory does not exist: {uk2_dir}")
+
+    records: list[dict[str, Any]] = []
+    seen_signatures: set[str] = set()
+    csv_fallback: dict[str, dict[str, str]] = {}
+    fallback_file = output_dir / "sa_aka_all_seed1.csv"
+    if fallback_file.is_file():
+        with fallback_file.open(encoding="utf-8-sig", newline="") as file:
+            for row in csv.DictReader(file):
+                judgment_id = str(row.get("id") or "").strip()
+                if judgment_id:
+                    csv_fallback[judgment_id] = row
+
+    for json_file in sorted(uk2_dir.glob("*.json")):
+        try:
+            result = json.loads(json_file.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            continue
+        if not isinstance(result, dict):
+            continue
+        form = result.get("formularz_uk2")
+        if not isinstance(form, dict):
+            continue
+        metadata = result.get("metadane") or {}
+        appeal_id = (
+            str(metadata.get("id"))
+            if isinstance(metadata, dict) and metadata.get("id") is not None
+            else json_file.stem
+        )
+        initial = form.get("czesc_wstepna") or {}
+        lower = (
+            initial.get("wyrok_sadu_pierwszej_instancji")
+            if isinstance(initial, dict)
+            else None
+        )
+        if isinstance(lower, dict):
+            case_number = str(lower.get("sygnatura") or "").strip()
+            court = str(lower.get("sad") or "").strip()
+            lower_date = lower.get("data")
+            lower_description = lower.get("opis")
+        else:
+            case_number = ""
+            court = ""
+            lower_date = None
+            lower_description = None
+
+        fallback = csv_fallback.get(appeal_id)
+        if fallback:
+            if not case_number:
+                case_number = str(fallback.get("lower_case_number") or "").strip()
+            if not court:
+                court = str(fallback.get("lower_court") or "").strip()
+            if not lower_date:
+                lower_date = fallback.get("lower_court_date") or None
+            if not lower_description:
+                lower_description = fallback.get("excerpt") or None
+
+        if not case_number or not court:
+            continue
+
+        normalized_signature = " ".join(case_number.replace("\xa0", " ").split())
+        if normalized_signature in seen_signatures:
+            continue
+        seen_signatures.add(normalized_signature)
+
+        records.append({
+            "appeal_id": metadata.get("id") if isinstance(metadata, dict) else None,
+            "appeal_case_number": (
+                metadata.get("sygnatura") if isinstance(metadata, dict) else None
+            ),
+            "lower_court": _nominative_court_name(court),
+            "lower_case_number": normalized_signature,
+            "lower_court_date": lower_date,
+            "lower_court_description": lower_description,
+        })
+
+    fields = [
+        "appeal_id",
+        "appeal_case_number",
+        "lower_court",
+        "lower_case_number",
+        "lower_court_date",
+        "lower_court_status",
+        "lower_court_ids",
+        "lower_court_judgment_types",
+        "lower_court_description",
+    ]
+    csv_path = output_dir / "uk2_lower_court_saos.csv"
+    summary_path = output_dir / "uk2_lower_court_saos_summary.txt"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    client = SaosClient(cache_dir=cache_dir, pause=pause, retries=retries)
+
+    statuses = collections.Counter()
+    rows: list[dict[str, Any]] = []
+
+    def lookup(record: dict[str, Any]) -> dict[str, Any]:
+        status, hits = find_judgment_in_saos(
+            client,
+            record["lower_court"],
+            record["lower_case_number"],
+        )
+        return {
+            **record,
+            "lower_court_status": status,
+            "lower_court_ids": " ".join(str(hit["id"]) for hit in hits),
+            "lower_court_judgment_types": " ".join(
+                str(hit["judgmentType"]) for hit in hits
+            ),
+        }
+
+    print(
+        f"Searching SAOS for {len(records)} unique first-instance case numbers...",
+        flush=True,
+    )
+    if workers > 1:
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            for index, row in enumerate(executor.map(lookup, records), start=1):
+                rows.append(row)
+                statuses[row["lower_court_status"]] += 1
+                if index % 50 == 0 or index == len(records):
+                    print(
+                        f"  completed {index}/{len(records)} unique signatures",
+                        flush=True,
+                    )
+    else:
+        for index, record in enumerate(records, start=1):
+            row = lookup(record)
+            rows.append(row)
+            statuses[row["lower_court_status"]] += 1
+            if index % 50 == 0 or index == len(records):
+                print(
+                    f"  completed {index}/{len(records)} unique signatures",
+                    flush=True,
+                )
+
+    with csv_path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    lines = [
+        f"Unique first-instance case numbers searched: {len(records)}",
+        f"Found directly in SAOS: {statuses['found']}",
+        f"Found only at another court: {statuses['case number found only at another court']}",
+        f"Not found in SAOS: {statuses['not found in SAOS']}",
+        "\n=== Statusy SAOS ===",
+    ]
+    lines.extend(
+        f"  {count:6}  {status}"
+        for status, count in statuses.most_common()
+    )
+    summary_path.write_text("\n".join(lines), encoding="utf-8")
+    print("\n" + "\n".join(lines))
+    print(f"\nSaved: {csv_path}\nSummary: {summary_path}")
+    return len(records), csv_path, summary_path
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Tworzy parser argumentów terminala i definiuje dostępne tryby oraz opcje."""
     parser = argparse.ArgumentParser(
@@ -412,14 +588,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--mode",
-        choices=("sample", "all", "count", "parse-cache", "parse-results", "explore-uk2", "organize-uk2"),
+        choices=("sample", "all", "count", "parse-cache", "parse-results", "explore-uk2", "organize-uk2", "match-lower-court"),
         default="sample",
         help=(
             "sample: random sample; all: every AKa judgment; "
             "count: count repertories; parse-cache: parse cached AKa judgments; "
             "parse-results: parse judgments listed in a results CSV; "
             "explore-uk2: summarize parsed UK 2 JSON files; "
-            "organize-uk2: copy or move UK 2 JSON files into year folders"
+            "organize-uk2: copy or move UK 2 JSON files into year folders; "
+            "match-lower-court: search first-instance case numbers from UK 2 in SAOS"
         ),
     )
     parser.add_argument(
@@ -535,7 +712,28 @@ def run(args: argparse.Namespace, *, script_dir: Path) -> ScanResult | None:
     cache_dir = args.cache_dir or script_dir / "cache"
     output_dir = args.output_dir or script_dir / "results"
     output_dir.mkdir(parents=True, exist_ok=True)
-    uk2_output_dir = args.uk2_output_dir or output_dir / "uk2"
+    default_uk2_dir = output_dir / "uk2"
+    fallback_uk2_dir = output_dir / "all_files"
+    uk2_output_dir = (
+        args.uk2_output_dir
+        or (
+            default_uk2_dir
+            if default_uk2_dir.is_dir()
+            else fallback_uk2_dir
+            if fallback_uk2_dir.is_dir()
+            else default_uk2_dir
+        )
+    )
+    if args.mode == "match-lower-court":
+        match_lower_court_in_saos(
+            uk2_output_dir,
+            cache_dir,
+            output_dir,
+            pause=args.pause,
+            retries=args.retries,
+            workers=args.workers,
+        )
+        return None
     if args.mode == "organize-uk2":
         organize_uk2_json(
             uk2_output_dir,

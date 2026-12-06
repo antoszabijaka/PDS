@@ -152,6 +152,9 @@ Wyniki zapisują się jako `results\uk2_exploration.csv` oraz
 `results\uk2_exploration_summary.txt`. CSV zawiera metadane orzeczenia,
 podmiot wnoszący apelację, kierunek i zakres zaskarzenia, liczbę zarzutów,
 wybrane wnioski i informację o błędach parsera.
+Tabelę tworzą wyłącznie pliki z niepustym obiektem `formularz_uk2`;
+brakujące formularze i niepoprawne JSON-y są liczone jako wykluczone,
+ale nie trafiają do CSV eksploracji.
 
 ### Rozdzielenie JSON-ów UK 2 według lat
 
@@ -169,6 +172,19 @@ Przeniesienie zamiast kopiowania jest opcjonalne i jawne:
 ```powershell
 python .\eksploracja_sa_karne.py --mode organize-uk2 --move-uk2
 ```
+
+### Dopasowanie wyroków I instancji w SAOS
+
+Tryb korzysta z pól `wyrok_sadu_pierwszej_instancji` w formularzach UK 2 i
+wyszukuje unikatowe sygnatury przez API SAOS:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode match-lower-court --workers 4
+```
+
+Raporty zapisują się jako `results\uk2_lower_court_saos.csv` oraz
+`results\uk2_lower_court_saos_summary.txt`. Wynik rozróżnia trafienie w tym
+samym sądzie, wynik znaleziony w innym sądzie i brak trafienia.
 
 ## Opcje
 
