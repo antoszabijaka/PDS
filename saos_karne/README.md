@@ -1,9 +1,9 @@
-# Eksploracja apelacji karnych SAOS
+# Wyszukiwanie i analiza apelacji karnych w SAOS
 
-Narzędzie pobiera z API SAOS orzeczenia sądów apelacyjnych, rozpoznaje
-sygnatury repertorium `AKa` i może analizować wzmianki o wyrokach sądów
-I instancji. Pozostałe repertoria, np. `ACa`, `AKz`, `AKo` i `AKzw`, nie są
-traktowane jako apelacje karne.
+Skrypt pobiera z API SAOS orzeczenia sądów apelacyjnych, wybiera sygnatury
+repertorium `AKa` i może wyszukiwać wzmianki o wyrokach sądów I instancji.
+Pozostałe repertoria, np. `ACa`, `AKz`, `AKo` i `AKzw`, nie są uznawane za
+apelacje karne.
 
 ## Wymagania
 
@@ -17,7 +17,7 @@ Instalacja brakującej zależności:
 python -m pip install requests
 ```
 
-Uruchamiaj polecenia z katalogu projektu, w którym znajduje się
+Polecenia uruchamiaj z katalogu projektu, w którym znajduje się
 [`eksploracja_sa_karne.py`](../eksploracja_sa_karne.py). Dostępne opcje:
 
 ```powershell
@@ -28,41 +28,39 @@ python .\eksploracja_sa_karne.py --help
 
 ### Próbka
 
-Domyślny tryb losuje maksymalnie 100 orzeczeń AKa. Bierze najwyżej 5 AKa z
-każdej odwiedzonej strony wyników; strony są odwiedzane w losowej kolejności.
+Domyślnie skrypt wybiera losowo do 100 orzeczeń AKa, nie więcej niż 5 z jednej
+strony wyników. Strony również odwiedza w losowej kolejności.
 
 ```powershell
 python .\eksploracja_sa_karne.py --mode sample --sample-size 100 --seed 1
 ```
 
-`--seed` pozwala powtórzyć losowanie, o ile zawartość SAOS się nie zmieniła.
-`--max-per-page 0` wyłącza limit liczby AKa z jednej strony;
-`--sample-size` nadal ogranicza rozmiar próbki.
+Opcja `--seed` pozwala powtórzyć losowanie, jeśli zawartość SAOS się nie
+zmieniła. `--max-per-page 0` znosi limit liczby orzeczeń z jednej strony;
+rozmiar próbki nadal ogranicza `--sample-size`.
 
 ### Zliczanie
 
-Przegląda strony wyników i podaje liczbę znalezionych sygnatur AKa oraz
-pozostałych repertoriów. Nie odpytuje osobno endpointu szczegółów każdego
-orzeczenia.
+Przegląda strony wyników i zlicza sygnatury AKa oraz pozostałych repertoriów.
+Nie pobiera osobno szczegółów każdego orzeczenia.
 
 ```powershell
 python .\eksploracja_sa_karne.py --mode count
 ```
 
-To pełny skan stron, więc może potrwać. Do testu ograniczonego przebiegu:
+Pełne przeglądanie stron może potrwać. Do sprawdzenia krótkiego przebiegu:
 
 ```powershell
 python .\eksploracja_sa_karne.py --mode count --max-pages 2
 ```
 
-W trybach `count` i `all` strony są przetwarzane w kolejności. Użycie
-`--max-pages` ogranicza wynik do początku tego porządku.
-
-W trybach `all` i `count` strony oraz szczegóły orzeczeń pobierane są
-współbieżnie (domyślnie maksymalnie 4 zapytania naraz). Zmień `--workers`,
-jeśli API zacznie zwracać błędy limitu zapytań; odpowiedzi 429 są ponawiane
-z rosnącą przerwą. Konsola pokazuje liczbę zakończonych stron i analiz
-w trakcie pracy, a co 15 sekund informuje, jeśli nadal czeka na API.
+W trybach `all` i `count` strony wyników pobierane są równolegle; w trybie
+`all` równolegle pobierane są także szczegóły orzeczeń. Domyślny limit to
+4 zapytania naraz. Jeśli API zacznie ograniczać ruch, zmniejsz wartość
+`--workers`. Odpowiedzi HTTP 429 i błędy serwera są ponawiane z coraz dłuższą
+przerwą. Podczas pracy skrypt pokazuje postęp, a po 15 sekundach oczekiwania
+informuje, że nadal czeka na odpowiedź API. Opcja `--max-pages` ogranicza
+przeglądanie do pierwszych stron wyników, zgodnie z kolejnością paginacji.
 
 ### Wszystkie znalezione AKa
 
@@ -70,16 +68,16 @@ w trakcie pracy, a co 15 sekund informuje, jeśli nadal czeka na API.
 python .\eksploracja_sa_karne.py --mode all
 ```
 
-Domyślnie dla każdego orzeczenia skrypt pobiera szczegóły i dodatkowo sprawdza,
-czy odnaleziona sygnatura sądu I instancji występuje w SAOS. Aby pominąć te
-dodatkowe wyszukiwania:
+Domyślnie skrypt pobiera szczegóły każdego orzeczenia i sprawdza, czy
+rozpoznana sygnatura wyroku I instancji występuje w SAOS. Aby pominąć te
+dodatkowe zapytania:
 
 ```powershell
 python .\eksploracja_sa_karne.py --mode all --skip-lower-court-check
 ```
 
-Ta opcja nadal pobiera i analizuje tekst orzeczenia apelacyjnego; pomija tylko
-oddzielne zapytanie sprawdzające orzeczenie I instancji.
+Ta opcja nie wyłącza pobrania ani analizy treści orzeczenia apelacyjnego.
+Pomija wyłącznie osobne wyszukiwanie wyroku I instancji.
 
 ### Filtrowanie po roku i sądzie
 
@@ -95,79 +93,83 @@ Wiele lat można przekazać przez powtórzenie opcji:
 python .\eksploracja_sa_karne.py --mode all --year 2023 --year 2024
 ```
 
-Filtrowanie po nazwie sądu apelacyjnego jest dopasowywane jako fragment nazwy.
-Opcję można powtórzyć dla wielu sądów:
+Nazwa sądu apelacyjnego jest dopasowywana jako fragment tekstu. Opcję można
+powtórzyć, aby uwzględnić kilka sądów:
 
 ```powershell
 python .\eksploracja_sa_karne.py --mode all --court "Sąd Apelacyjny w Warszawie"
 python .\eksploracja_sa_karne.py --mode all --court Warszawa --court Kraków
 ```
 
-Filtry działają łącznie we wszystkich trybach i są też zapisane w raporcie.
-Filtr roku jest przekazywany do SAOS, co ogranicza liczbę stron pobieranych
-z API. Przy kilku rozłącznych latach pobierany jest zakres od najwcześniejszego
-do najpóźniejszego roku, a potem zachowywane są tylko wybrane lata.
+Filtry roku i sądu działają łącznie w trybach pobierających wyniki i są
+zapisywane w raporcie. Filtr roku jest przekazywany do SAOS, co może ograniczyć
+liczbę pobieranych stron. Gdy wybierzesz kilka niekolejnych lat, skrypt
+pobierze zakres od najwcześniejszego do najpóźniejszego z nich, a następnie
+pozostawi tylko wskazane lata.
 
-Opcjonalnie można zapisać osobny JSON po parserze UK 2 dla każdego pobranego
-orzeczenia:
+Aby dodatkowo zapisać osobny plik JSON z wynikiem parsowania UK 2 dla każdego
+pobranego orzeczenia, wskaż katalog:
 
 ```powershell
 python .\eksploracja_sa_karne.py --mode all --year 2024 --skip-lower-court-check --uk2-output-dir .\results\uk2
 ```
 
-Pliki są nazwane identyfikatorem SAOS. Gdy orzeczenie nie zawiera formularza
-UK 2, wynik parsera zapisuje informację w polu `blad`.
+Nazwa każdego pliku odpowiada identyfikatorowi orzeczenia w SAOS. Jeśli
+orzeczenie nie zawiera formularza UK 2, wynik zawiera pole `blad` z informacją
+o przyczynie.
 
-Jeżeli pełne szczegóły orzeczeń są już w cache, można sparsować je ponownie
-bez wykonywania zapytań do API:
+Jeśli pełne szczegóły orzeczeń znajdują się już w pamięci podręcznej, można
+przetworzyć je ponownie bez wysyłania zapytań do API:
 
 ```powershell
 python .\eksploracja_sa_karne.py --mode parse-cache --uk2-output-dir .\results\uk2
 ```
 
-Tryb `parse-cache` wybiera z cache tylko pełne szczegóły orzeczeń AKa. Można go
-dodatkowo ograniczyć filtrami `--year` i `--court`; `--cache-dir` wskazuje
-katalog cache, jeśli użyto innego niż domyślny.
+Tryb `parse-cache` wybiera z pamięci podręcznej wyłącznie pełne dane orzeczeń
+AKa. Wyniki można ograniczyć opcjami `--year` i `--court`. Jeśli dane zapisano
+w innym miejscu, wskaż ten katalog opcją `--cache-dir`.
 
-Jeśli chcesz sparsować tylko orzeczenia z konkretnego raportu CSV, użyj:
+Aby przetworzyć tylko orzeczenia wskazane w raporcie CSV, użyj:
 
 ```powershell
 python .\eksploracja_sa_karne.py --mode parse-results --results-file .\results\sa_aka_all_seed1.csv
 ```
 
-Raport CSV służy tu jako lista identyfikatorów; pełne teksty formularzy są
-odczytywane z właściwych plików cache. Nie są wykonywane żądania do API.
-Powtórzone identyfikatory w CSV dadzą tylko jeden wynik JSON na orzeczenie.
+Raport CSV służy wyłącznie do wskazania identyfikatorów. Pełne dane są
+odczytywane z pamięci podręcznej, bez zapytań do API. Powtórzone
+identyfikatory są przetwarzane tylko raz.
 
-### Eksploracja JSON-ów UK 2
+### Zestawienie danych z plików UK 2
 
-Po utworzeniu plików parsera możesz zebrać dane z `results\uk2\` do jednego
-raportu CSV i podsumowania częstości:
+Po utworzeniu plików wynikowych parsera można zebrać dane z `results\uk2\`
+w jednym raporcie CSV i podsumowaniu:
 
 ```powershell
 python .\eksploracja_sa_karne.py --mode explore-uk2
 ```
 
-Wyniki zapisują się jako `results\uk2_exploration.csv` oraz
-`results\uk2_exploration_summary.txt`. CSV zawiera metadane orzeczenia,
-podmiot wnoszący apelację, kierunek i zakres zaskarzenia, liczbę zarzutów,
-wybrane wnioski i informację o błędach parsera.
-Tabelę tworzą wyłącznie pliki z niepustym obiektem `formularz_uk2`;
-brakujące formularze i niepoprawne JSON-y są liczone jako wykluczone,
-ale nie trafiają do CSV eksploracji.
+Wyniki są zapisywane w `results\uk2_exploration.csv` i
+`results\uk2_exploration_summary.txt`. Tabela zawiera m.in. metadane
+orzeczenia, dane o apelacji i zarzutach oraz wybrane wnioski. Uwzględnia tylko
+pliki z niepustym obiektem `formularz_uk2`; pozostałe pliki są pomijane, a ich
+liczbę podaje podsumowanie. Skrypt odczytuje pliki bezpośrednio ze wskazanego
+katalogu, nie z jego podkatalogów. Jeśli `results\uk2` nie istnieje, ale
+istnieje `results\all_files`, skrypt wczyta pliki z tego drugiego katalogu.
 
 ### Rozdzielenie JSON-ów UK 2 według lat
 
-Tryb organizujący domyślnie kopiuje tylko pliki zawierające formularz UK 2:
+Polecenie kopiuje pliki z formularzem UK 2 do podkatalogów nazwanych rokiem
+orzeczenia:
 
 ```powershell
 python .\eksploracja_sa_karne.py --mode organize-uk2
 ```
 
-Powstaje katalog `results\uk2_by_year\` z podfolderami lat. To bezpieczniejsza
-wersja, ponieważ pliki źródłowe pozostają w `results\uk2\`.
+Powstaje katalog `results\uk2_by_year\` z podkatalogami lat. Domyślnie pliki
+źródłowe pozostają bez zmian.
 
-Przeniesienie zamiast kopiowania jest opcjonalne i jawne:
+Jeśli zamiast kopiować chcesz przenieść pliki, użyj jawnie opcji
+`--move-uk2`. Pliki zostaną wtedy usunięte z katalogu źródłowego:
 
 ```powershell
 python .\eksploracja_sa_karne.py --mode organize-uk2 --move-uk2
@@ -175,22 +177,26 @@ python .\eksploracja_sa_karne.py --mode organize-uk2 --move-uk2
 
 ### Dopasowanie wyroków I instancji w SAOS
 
-Tryb korzysta z pól `wyrok_sadu_pierwszej_instancji` w formularzach UK 2 i
-wyszukuje unikatowe sygnatury przez API SAOS:
+Skrypt korzysta z pól `wyrok_sadu_pierwszej_instancji` w formularzach UK 2
+i wyszukuje sygnatury w API SAOS. Gdy w formularzu brakuje sygnatury lub
+nazwy sądu, może uzupełnić te dane na podstawie `results\sa_aka_all_seed1.csv`.
+Powtarzające się sygnatury są wyszukiwane tylko raz.
 
 ```powershell
 python .\eksploracja_sa_karne.py --mode match-lower-court --workers 4
 ```
 
-Raporty zapisują się jako `results\uk2_lower_court_saos.csv` oraz
-`results\uk2_lower_court_saos_summary.txt`. Wynik rozróżnia trafienie w tym
-samym sądzie, wynik znaleziony w innym sądzie i brak trafienia.
+Raporty są zapisywane w `results\uk2_lower_court_saos.csv` i
+`results\uk2_lower_court_saos_summary.txt`. Wynik rozróżnia zgodność
+sygnatury i sądu, znalezienie tej samej sygnatury pod innym sądem oraz brak
+wyniku w SAOS. Trafienie pod innym sądem nie potwierdza, że chodzi o to samo
+orzeczenie.
 
 ## Opcje
 
 | Opcja | Domyślnie | Znaczenie |
 |---|---:|---|
-| `--mode` | `sample` | `sample`, `count`, `all`, `parse-cache`, `parse-results`, `explore-uk2` albo `organize-uk2` |
+| `--mode` | `sample` | `sample`, `count`, `all`, `parse-cache`, `parse-results`, `explore-uk2`, `organize-uk2` albo `match-lower-court` |
 | `--sample-size` | `100` | Liczba orzeczeń w próbce; dotyczy trybu `sample` |
 | `--seed` | `1` | Ziarno losowania próbki |
 | `--max-per-page` | `5` | Limit AKa z jednej strony w próbce; `0` oznacza brak limitu |
@@ -202,27 +208,28 @@ samym sądzie, wynik znaleziony w innym sądzie i brak trafienia.
 | `--skip-lower-court-check` | wyłączona | Pomija oddzielne wyszukiwanie wyroku I instancji |
 | `--year` | bez limitu | Rok orzeczenia; opcję można powtarzać |
 | `--court` | bez limitu | Fragment nazwy sądu apelacyjnego; opcję można powtarzać |
-| `--uk2-output-dir` | wyłączone | Katalog osobnych wyników JSON parsera UK 2 |
+| `--uk2-output-dir` | zależnie od trybu | Katalog źródłowy lub wynikowy plików JSON UK 2 |
 | `--cache-dir` | `cache` obok punktu wejścia | Katalog odpowiedzi API |
 | `--output-dir` | `results` obok punktu wejścia | Katalog plików wynikowych |
 | `--results-file` | wymagany dla `parse-results` | CSV z kolumną `id`, wybierający orzeczenia do parsowania |
+| `--move-uk2` | wyłączona | Przenosi pliki do podkatalogów lat zamiast je kopiować; tylko dla `organize-uk2` |
 
-Przykład zmiany tempa i katalogu wyników:
+Przykład zmiany przerwy między zapytaniami i katalogu wynikowego:
 
 ```powershell
 python .\eksploracja_sa_karne.py --mode sample --sample-size 200 --seed 15 --pause 0.6 --output-dir .\results_test
 ```
 
-## Wyniki i cache
+## Wyniki i pamięć podręczna
 
-Domyślne katalogi znajdują się obok skryptu uruchomieniowego:
+Domyślne katalogi znajdują się w katalogu projektu, obok skryptu:
 
-- `cache\` — odpowiedzi API zapisane jako pliki JSON; ponowne zapytania z tymi
-  samymi parametrami mogą skorzystać z cache.
+- `cache\` — odpowiedzi API zapisane jako pliki JSON. Kolejne zapytania z tymi
+  samymi parametrami korzystają z zapisanych odpowiedzi.
 - `results\` — raporty i dane.
 
-Tryb `sample` lub `all` zapisuje plik CSV oraz podsumowanie TXT.
-Przykładowe nazwy:
+Tryby `sample` i `all` zapisują plik CSV oraz podsumowanie tekstowe.
+Przykładowe nazwy plików:
 
 - `sa_aka_sample_seed1.csv`
 - `sa_aka_all_seed1.csv`
@@ -231,26 +238,28 @@ Przykładowe nazwy:
 Tryb `count` zapisuje `sa_aka_count.txt`. Jeśli faktycznie zeskanowano
 tylko część stron, pliki wynikowe otrzymują sufiks `_partial`.
 
-CSV zawiera m.in. `appeal_case_number`, `appeal_court`, `judgment_type`,
-`judgment_date`, długość tekstu, `lower_case_number`, `lower_court`,
-`lower_court_status` oraz fragment tekstu w kolumnie `excerpt`.
+Raport CSV zawiera m.in. sygnaturę i sąd apelacyjny, rodzaj i datę orzeczenia,
+długość tekstu oraz — jeśli udało się je odczytać — sygnaturę, sąd i datę
+orzeczenia I instancji. Kolumna `lower_court_status` opisuje wynik
+wyszukiwania, a `excerpt` zawiera fragment tekstu źródłowego.
 
 ## Jak działa ekstrakcja
 
-Skrypt szuka w tekście wzmianki o wyroku Sądu Okręgowego lub Rejonowego i
-rozpoznawalnej sygnatury. Jest to ekstrakcja oparta na wzorcach tekstowych,
-więc niestandardowe sformułowania, brak tekstu lub anonimizacja mogą
-uniemożliwić odczyt danych. Statusy w kolumnie `lower_court_status` opisują,
-co udało się znaleźć lub sprawdzić; nie są oceną poprawności orzeczenia.
+Skrypt szuka w tekście wzmianki o wyroku sądu okręgowego lub rejonowego
+i rozpoznawalnej sygnatury. Robi to na podstawie wzorców tekstowych, dlatego
+niestandardowe sformułowania, brak tekstu lub anonimizacja mogą uniemożliwić
+odczyt danych. Wartości w kolumnie `lower_court_status` informują, co udało
+się odczytać lub znaleźć w SAOS; nie oceniają poprawności ani związku
+orzeczeń.
 
 ## Układ kodu
 
-- `api.py` — komunikacja z API, retry i cache.
+- `api.py` — komunikacja z API, ponawianie nieudanych zapytań i pamięć podręczna.
 - `text.py` — czyszczenie tekstu oraz rozpoznawanie repertoriów, sygnatur i sądów.
 - `analysis.py` — skanowanie stron, analiza orzeczeń i sprawdzanie sądów I instancji.
-- `reports.py` — zapis CSV i podsumowań.
+- `reports.py` — zapisywanie raportów CSV i podsumowań tekstowych.
 - `cli.py` — argumenty i przebieg programu.
 - `../eksploracja_sa_karne.py` — punkt wejścia uruchamiany z terminala.
 
-Informacje o parserze formularzy UK 2 i testach całego projektu znajdują się
+Informacje o parserze UK 2 i testach projektu znajdują się
 w [głównym README](../README.md).
