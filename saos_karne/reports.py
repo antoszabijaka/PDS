@@ -48,6 +48,13 @@ def write_count_report(scan: ScanResult, output_dir: Path) -> Path:
         f"Found AKa case numbers: {scan.repertories['AKa']}",
         "Other repertories: " + ", ".join(other_repertories),
     ]
+    if scan.years:
+        lines.insert(1, "Years: " + ", ".join(map(str, sorted(scan.years))))
+    if scan.courts:
+        lines.insert(
+            len(lines),
+            "Courts: " + ", ".join(scan.courts),
+        )
     text = "\n".join(lines)
     path = output_dir / f"sa_aka_count{_partial_suffix(scan)}.txt"
     path.write_text(text, encoding="utf-8")
@@ -75,6 +82,10 @@ def write_analysis_reports(
 
     lines: list[str] = []
     add = lines.append
+    if scan.years:
+        add("Years: " + ", ".join(map(str, sorted(scan.years))))
+    if scan.courts:
+        add("Courts: " + ", ".join(scan.courts))
     add("=== Repertories on scanned appellate-court pages ===")
     for name, count in scan.repertories.most_common():
         add(f"  {name:6} {count}")

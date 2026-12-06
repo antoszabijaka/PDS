@@ -52,6 +52,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="skip the separate lookup for first-instance judgments",
     )
     parser.add_argument(
+        "--year",
+        dest="years",
+        action="append",
+        type=int,
+        default=[],
+        help="filter by judgment year; option can be repeated",
+    )
+    parser.add_argument(
+        "--court",
+        dest="courts",
+        action="append",
+        default=[],
+        help="filter by appellate court name (substring match); option can be repeated",
+    )
+    parser.add_argument(
         "--cache-dir",
         type=Path,
         help="API response cache directory (default: cache next to the entry point)",
@@ -77,6 +92,10 @@ def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
         parser.error("--pause must not be negative")
     if args.retries < 1:
         parser.error("--retries must be greater than zero")
+    if any(year < 1000 or year > 9999 for year in args.years):
+        parser.error("--year must be a four-digit year")
+    if any(not court.strip() for court in args.courts):
+        parser.error("--court must not be empty")
 
 
 def run(args: argparse.Namespace, *, script_dir: Path) -> ScanResult:
@@ -100,6 +119,8 @@ def run(args: argparse.Namespace, *, script_dir: Path) -> ScanResult:
         scan_all_pages=scan_all_pages,
         count_only=count_only,
         max_pages=args.max_pages,
+        years=tuple(dict.fromkeys(args.years)),
+        courts=tuple(dict.fromkeys(court.strip() for court in args.courts)),
     )
 
     if count_only:

@@ -75,6 +75,30 @@ python .\eksploracja_sa_karne.py --mode all --skip-lower-court-check
 Ta opcja nadal pobiera i analizuje tekst orzeczenia apelacyjnego; pomija tylko
 oddzielne zapytanie sprawdzające orzeczenie I instancji.
 
+### Filtrowanie po roku i sądzie
+
+Jednorazowe filtrowanie po roku:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode all --year 2024 --skip-lower-court-check
+```
+
+Wiele lat można przekazać przez powtórzenie opcji:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode all --year 2023 --year 2024
+```
+
+Filtrowanie po nazwie sądu apelacyjnego jest dopasowywane jako fragment nazwy.
+Opcję można powtórzyć dla wielu sądów:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode all --court "Sąd Apelacyjny w Warszawie"
+python .\eksploracja_sa_karne.py --mode all --court Warszawa --court Kraków
+```
+
+Filtry działają łącznie we wszystkich trybach i są też zapisane w raporcie.
+
 ## Opcje
 
 | Opcja | Domyślnie | Znaczenie |
@@ -88,6 +112,8 @@ oddzielne zapytanie sprawdzające orzeczenie I instancji.
 | `--pause` | `0.4` | Pauza w sekundach po udanym zapytaniu API |
 | `--retries` | `5` | Liczba prób pobrania odpowiedzi API |
 | `--skip-lower-court-check` | wyłączona | Pomija oddzielne wyszukiwanie wyroku I instancji |
+| `--year` | bez limitu | Rok orzeczenia; opcję można powtarzać |
+| `--court` | bez limitu | Fragment nazwy sądu apelacyjnego; opcję można powtarzać |
 | `--cache-dir` | `cache` obok punktu wejścia | Katalog odpowiedzi API |
 | `--output-dir` | `results` obok punktu wejścia | Katalog plików wynikowych |
 

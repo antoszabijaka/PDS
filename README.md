@@ -65,8 +65,15 @@ sądu I instancji, aby ograniczyć liczbę zapytań:
 python .\eksploracja_sa_karne.py --mode all --skip-lower-court-check
 ```
 
+Przykłady filtrowania po roku i sądzie apelacyjnym:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode all --year 2024 --skip-lower-court-check
+python .\eksploracja_sa_karne.py --mode all --year 2023 --year 2024 --court Warszawa
+```
+
 Pozostałe opcje sterujące obejmują `--page-size`, `--max-per-page`, `--pause`,
-`--retries`, `--cache-dir` i `--output-dir`. Opisy i wartości domyślne są
+`--retries`, `--year`, `--court`, `--cache-dir` i `--output-dir`. Opisy i wartości domyślne są
 dostępne przez `--help`. Szczegółowa instrukcja:
 [saos_karne/README.md](saos_karne/README.md).
 

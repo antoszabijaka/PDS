@@ -29,6 +29,45 @@ class ScanResult:
     total_results: int = 0
     total_pages: int = 0
     scanned_pages: int = 0
+    years: tuple[int, ...] = ()
+    courts: tuple[str, ...] = ()
+
+
+def _judgment_matches_filters(
+    judgment: Judgment,
+    *,
+    years: tuple[int, ...],
+    courts: tuple[str, ...],
+) -> bool:
+    if years:
+        judgment_date = judgment.get("judgmentDate", "")
+        try:
+            judgment_year = int(str(judgment_date).split("-", 1)[0])
+        except ValueError:
+            return False
+        if judgment_year not in years:
+            return False
+
+    if courts:
+        division = judgment.get("division") or {}
+        court_data = division.get("court") or {}
+        court_name = court_data.get("name", "")
+        normalized_court = normalize_court_name(court_name)
+        court_matches = False
+        for court_filter in courts:
+            normalized_filter = normalize_court_name(court_filter)
+            if normalized_filter in normalized_court:
+                court_matches = True
+                break
+            if (
+                len(normalized_filter) >= 5
+                and normalized_filter[:4] in normalized_court
+            ):
+                court_matches = True
+                break
+        if not court_matches:
+            return False
+    return True
 
 
 def scan_appeals(
@@ -41,6 +80,8 @@ def scan_appeals(
     scan_all_pages: bool = False,
     count_only: bool = False,
     max_pages: int | None = None,
+    years: tuple[int, ...] = (),
+    courts: tuple[str, ...] = (),
 ) -> ScanResult:
     """Scan SAOS pages and select or count judgments with the AKa repertory."""
     query = {
@@ -60,7 +101,22 @@ def scan_appeals(
     if max_pages is not None:
         page_numbers = page_numbers[:max_pages]
 
-    result = ScanResult(total_results=total_results, total_pages=total_pages)
+    result = ScanResult(
+        total_results=total_results,
+        total_pages=total_pages,
+        years=years,
+        courts=courts,
+    )
+    filters = []
+    if years:
+        filters.append("year " + ", ".join(map(str, sorted(years))))
+    if courts:
+        filters.append("court " + ", ".join(courts))
+    print(
+        "Filters: " + "; ".join(filters)
+        if filters
+        else "Filters: none"
+    )
     print(
         f"Appellate court judgments in SAOS: {total_results} "
         f"({total_pages} pages of up to {page_size}; "
@@ -73,6 +129,12 @@ def scan_appeals(
         )
         page_aka: list[Judgment] = []
         for judgment in page["items"]:
+            if not _judgment_matches_filters(
+                judgment,
+                years=years,
+                courts=courts,
+            ):
+                continue
             cases = judgment.get("courtCases") or []
             case_number = cases[0].get("caseNumber", "") if cases else ""
             case_repertory = repertory(case_number)
