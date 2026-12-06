@@ -24,6 +24,7 @@ def _write_parsed_result(
     parsed: dict[str, Any],
     output_dir: Path,
 ) -> Path:
+    """Zapisuje sparsowany formularz UK 2 do pliku JSON nazwanego identyfikatorem."""
     output_dir.mkdir(parents=True, exist_ok=True)
     output_file = output_dir / f"{judgment_id}.json"
     output_file.write_text(
@@ -38,7 +39,7 @@ def write_uk2_json(
     judgment_id: int | str,
     output_dir: Path,
 ) -> Path:
-    """Parse one cached SAOS judgment and save its UK 2 JSON."""
+    """Parsuje zapisane w cache szczegóły orzeczenia i zapisuje wynik UK 2 jako JSON."""
     parsed = parse_judgment(client.judgment(judgment_id))
     return _write_parsed_result(judgment_id, parsed, output_dir)
 
@@ -50,7 +51,7 @@ def parse_cached_appeals(
     years: tuple[int, ...] = (),
     courts: tuple[str, ...] = (),
 ) -> int:
-    """Parse cached full details for AKa judgments without making API requests."""
+    """Parsuje pełne szczegóły orzeczeń AKa z cache bez wysyłania żądań do API."""
     if not cache_dir.is_dir():
         raise FileNotFoundError(f"SAOS cache directory does not exist: {cache_dir}")
 
@@ -95,6 +96,7 @@ def parse_cached_appeals(
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Tworzy parser argumentów terminala i definiuje dostępne tryby oraz opcje."""
     parser = argparse.ArgumentParser(
         description="Fetch and analyze criminal appellate judgments from SAOS."
     )
@@ -176,6 +178,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Odrzuca nieprawidłowe lub niezgodne ze sobą argumenty terminala."""
     if args.sample_size < 1:
         parser.error("--sample-size must be greater than zero")
     if args.max_per_page < 0:
@@ -199,6 +202,7 @@ def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
 
 
 def run(args: argparse.Namespace, *, script_dir: Path) -> ScanResult | None:
+    """Uruchamia wybrany tryb i zapisuje raporty albo sparsowane pliki z cache."""
     cache_dir = args.cache_dir or script_dir / "cache"
     output_dir = args.output_dir or script_dir / "results"
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -249,6 +253,7 @@ def run(args: argparse.Namespace, *, script_dir: Path) -> ScanResult | None:
     def process_judgment(
         judgment: dict[str, Any],
     ) -> tuple[dict[str, Any], Path | None]:
+        """Analizuje orzeczenie i opcjonalnie zapisuje sparsowany formularz UK 2."""
         row = analyze(judgment)
         parsed_path = (
             write_uk2_json(client, judgment["id"], uk2_output_dir)
@@ -313,6 +318,7 @@ def run(args: argparse.Namespace, *, script_dir: Path) -> ScanResult | None:
 
 
 def main() -> None:
+    """Odczytuje argumenty, sprawdza je i uruchamia wybrany tryb pracy."""
     parser = build_parser()
     args = parser.parse_args()
     _validate_args(parser, args)

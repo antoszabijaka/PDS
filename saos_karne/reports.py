@@ -28,10 +28,12 @@ CSV_FIELDS = [
 
 
 def _partial_suffix(scan: ScanResult) -> str:
+    """Zwraca dopisek do nazwy pliku, gdy skan nie objął wszystkich stron."""
     return "_partial" if scan.scanned_pages < scan.total_pages else ""
 
 
 def write_count_report(scan: ScanResult, output_dir: Path) -> Path:
+    """Zapisuje i wyświetla liczbę orzeczeń w poszczególnych repertoriach."""
     scope = (
         "all pages"
         if scan.scanned_pages == scan.total_pages
@@ -71,6 +73,7 @@ def write_analysis_reports(
     seed: int,
     output_dir: Path,
 ) -> tuple[Path, Path]:
+    """Zapisuje wybrane orzeczenia do CSV, a zbiorcze podsumowanie do TXT."""
     suffix = _partial_suffix(scan)
     csv_path = output_dir / f"sa_aka_{mode}{suffix}_seed{seed}.csv"
     summary_path = output_dir / f"summary_{mode}{suffix}_seed{seed}.txt"

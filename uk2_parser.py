@@ -88,13 +88,15 @@ SECTION_PATTERNS: list[tuple[str, re.Pattern]] = [
 # --------------------------------------------------------------------------- #
 
 def norm(text: str) -> str:
-    """Normalizuje białe znaki (w tym nbsp)."""
+    """Normalizuje białe znaki i zamienia same kreski będące placeholderem na pusty tekst."""
     normalized = re.sub(r"\s+", " ", text.replace("\xa0", " ")).strip()
     return "" if DASH_PLACEHOLDER_RE.fullmatch(normalized) else normalized
 
 
 @dataclass
 class Cell:
+    """Komórka tabeli HTML z tekstem, pozycją w siatce, scaleniami i odnośnikami."""
+
     paragraphs: list[str]          # niepuste akapity komórki
     col: int                       # indeks pierwszej kolumny (wg colspan)
     colspan: int = 1
@@ -103,31 +105,39 @@ class Cell:
 
     @property
     def text(self) -> str:
+        """Zwraca tekst akapitów rozdzielony znakami nowej linii."""
         return "\n".join(self.paragraphs)
 
     @property
     def flat(self) -> str:
+        """Zwraca tekst akapitów połączony w jeden wiersz."""
         return " ".join(self.paragraphs)
 
     @property
     def empty(self) -> bool:
+        """Sprawdza, czy komórka zawiera tekst inny niż placeholder."""
         return not self.paragraphs
 
 
 @dataclass
 class Row:
+    """Wiersz tabeli HTML zawierający sparsowane komórki."""
+
     cells: list[Cell]
 
     @property
     def content(self) -> list[Cell]:
+        """Zwraca wyłącznie komórki zawierające tekst inny niż placeholder."""
         return [c for c in self.cells if not c.empty]
 
     @property
     def flat(self) -> str:
+        """Zwraca tekst niepustych komórek połączony w jeden wiersz."""
         return " ".join(c.flat for c in self.content)
 
 
 def _int_attr(tag: Tag, name: str) -> int:
+    """Odczytuje dodatnią liczbę z atrybutu HTML span lub przyjmuje wartość 1."""
     try:
         return max(1, int(tag.get(name, 1)))
     except (TypeError, ValueError):
@@ -135,6 +145,7 @@ def _int_attr(tag: Tag, name: str) -> int:
 
 
 def parse_cell(td: Tag, col: int) -> Cell:
+    """Zamienia komórkę HTML na znormalizowane akapity i unikalne odnośniki."""
     ps = td.find_all("p")
     if ps:
         paragraphs = [norm(p.get_text()) for p in ps]
@@ -156,6 +167,7 @@ def parse_cell(td: Tag, col: int) -> Cell:
 
 
 def parse_table(table: Tag) -> list[Row]:
+    """Parsuje wiersze tabeli, uwzględniając scalanie komórek w wierszach i kolumnach."""
     rows: list[Row] = []
     occupied_until: dict[int, int] = {}
     for row_index, tr in enumerate(table.find_all("tr")):
@@ -183,6 +195,7 @@ def parse_table(table: Tag) -> list[Row]:
 # --------------------------------------------------------------------------- #
 
 def detect_heading(row: Row) -> str | None:
+    """Rozpoznaje nagłówek sekcji w krótkim wierszu zawierającym jedną komórkę."""
     content = row.content
     if len(content) != 1:
         return None
@@ -199,6 +212,7 @@ def detect_heading(row: Row) -> str | None:
 def split_sections(
     rows: list[Row], current: str | None = None
 ) -> tuple[dict[str | None, list[Row]], str | None]:
+    """Grupuje wiersze pod rozpoznanymi nagłówkami i zwraca ostatnią sekcję."""
     sections: dict[str | None, list[Row]] = {}
     for row in rows:
         name = detect_heading(row)
@@ -215,6 +229,7 @@ def split_sections(
 # --------------------------------------------------------------------------- #
 
 def pl_date_to_iso(text: str) -> str | None:
+    """Zamienia polską datę słowną na format ISO, jeśli rozpoznano nazwę miesiąca."""
     m = re.search(r"(\d{1,2})\s+([a-ząćęłńóśźż]+)\s+(\d{4})", text, re.I)
     if not m or m.group(2).lower() not in MONTHS:
         return None
@@ -222,6 +237,7 @@ def pl_date_to_iso(text: str) -> str | None:
 
 
 def extract_checkboxes(rows: list[Row]) -> list[dict]:
+    """Odczytuje stany pól wyboru i łączy etykiety zapisane w sąsiednich komórkach."""
     out = []
     for row in rows:
         for cell_index, cell in enumerate(row.cells):
@@ -250,10 +266,12 @@ def extract_checkboxes(rows: list[Row]) -> list[dict]:
 
 
 def checked(boxes: list[dict]) -> list[str]:
+    """Zwraca etykiety zaznaczonych pól wyboru."""
     return [b["opis"] for b in boxes if b["zaznaczone"]]
 
 
 def collect_links(cells: list[Cell]) -> list[dict]:
+    """Zbiera unikalne odnośniki do przepisów z grupy komórek."""
     out, seen = [], set()
     for c in cells:
         for link in c.links:
@@ -315,6 +333,7 @@ def table_records(
 # --------------------------------------------------------------------------- #
 
 def parse_naglowek(rows: list[Row]) -> dict:
+    """Odczytuje typ formularza, sygnaturę apelacji i liczbę załączników."""
     out: dict[str, Any] = {"typ": None, "sygnatura_akt": None, "liczba_zalacznikow": None}
     for row in rows:
         flat = row.flat
@@ -332,6 +351,7 @@ def parse_naglowek(rows: list[Row]) -> dict:
 
 
 def parse_oznaczenie_wyroku(rows: list[Row]) -> dict:
+    """Odczytuje opis wyroku I instancji oraz rozpoznawalne z niego pola."""
     text = " ".join(r.flat for r in rows if r.flat)
     out: dict[str, Any] = {"opis": text or None}
     m = re.match(
@@ -351,11 +371,13 @@ def parse_oznaczenie_wyroku(rows: list[Row]) -> dict:
 
 
 def parse_podmiot(rows: list[Row]) -> dict:
+    """Parsuje informację o wnoszącym apelację wraz ze wszystkimi polami wyboru."""
     boxes = extract_checkboxes(rows)
     return {"wybrane": checked(boxes), "opcje": boxes}
 
 
 def parse_kierunek(rows: list[Row]) -> dict:
+    """Parsuje kierunek apelacji i określa, jakiej części orzeczenia dotyczy."""
     boxes = extract_checkboxes(rows)
     state = {b["opis"].lower(): b["zaznaczone"] for b in boxes}
     kierunek = next((k for k in ("na korzyść", "na niekorzyść") if state.get(k)), None)
@@ -365,6 +387,7 @@ def parse_kierunek(rows: list[Row]) -> dict:
 
 
 def split_podstawa(opis: str) -> dict:
+    """Rozdziela zarzut na tekst podstawy prawnej i opis uzasadniający."""
     m = re.match(r"^(art\.[^-–]*?k\.p\.k\.)\s*(?:[-–]\s*(.*))?$", opis, re.S)
     if m:
         return {"podstawa": m.group(1).strip(), "opis": (m.group(2) or "").strip() or None}
@@ -372,6 +395,7 @@ def split_podstawa(opis: str) -> dict:
 
 
 def parse_zarzuty(rows: list[Row]) -> dict:
+    """Zwraca wszystkie zarzuty apelacji oraz listę zaznaczonych pozycji."""
     opcje = [
         {**split_podstawa(b["opis"]), "zaznaczone": b["zaznaczone"]}
         for b in extract_checkboxes(rows)
@@ -380,11 +404,13 @@ def parse_zarzuty(rows: list[Row]) -> dict:
 
 
 def parse_wnioski(rows: list[Row]) -> dict:
+    """Parsuje wnioski apelacyjne wraz ze stanami pól wyboru."""
     boxes = extract_checkboxes(rows)
     return {"wybrane": [w.lower() for w in checked(boxes)], "opcje": boxes}
 
 
 def parse_granice(sections: dict[str | None, list[Row]]) -> dict:
+    """Łączy kierunek i zakres zaskarżenia, zarzuty oraz wnioski apelacyjne."""
     return {
         **parse_kierunek(sections.get("kierunek_zakres", [])),
         "zarzuty": parse_zarzuty(sections.get("zarzuty", [])),
@@ -409,12 +435,14 @@ def _pair_facts_with_evidence(records: list[dict]) -> None:
 
 
 def parse_fakty(rows: list[Row]) -> list[dict]:
+    """Parsuje tabelę faktów i łączy fakty z dowodami, jeśli ich liczby są równe."""
     recs = table_records(rows, ["lp", "oskarzony", "fakty", "dowody"], {"fakty", "dowody"})
     _pair_facts_with_evidence(recs)
     return recs
 
 
 def parse_dowody(rows: list[Row]) -> list[dict]:
+    """Parsuje tabelę dowodów na podstawie kolumn faktu, dowodu i uzasadnienia."""
     return table_records(rows, ["fakty", "dowody", "powody"], {"fakty", "dowody"})
 
 
@@ -492,6 +520,7 @@ def parse_stanowisko(rows: list[Row]) -> list[dict]:
 
 
 def parse_z_urzedu(rows: list[Row]) -> dict:
+    """Oddziela okoliczności uwzględnione z urzędu od ich opisu."""
     okolicznosci: list[str] = []
     uzasadnienie: list[str] = []
     in_reason = False
@@ -549,6 +578,7 @@ def parse_labeled(
 
 
 def parse_utrzymanie(rows: list[Row]) -> list[dict]:
+    """Parsuje przedmiot i uzasadnienie wyroku utrzymanego przez sąd odwoławczy."""
     return parse_labeled(
         rows,
         [(r"^Przedmiot utrzymania", "przedmiot"), (r"^Zwięźle o powodach", "uzasadnienie")],
@@ -557,6 +587,7 @@ def parse_utrzymanie(rows: list[Row]) -> list[dict]:
 
 
 def parse_zmiana(rows: list[Row]) -> list[dict]:
+    """Parsuje przedmiot i uzasadnienie zmian wyroku sądu I instancji."""
     return parse_labeled(
         rows,
         [(r"^Przedmiot i zakres zmiany", "przedmiot_i_zakres"),
@@ -566,6 +597,7 @@ def parse_zmiana(rows: list[Row]) -> list[dict]:
 
 
 def parse_uchylenie(przyczyny_rows: list[Row], zapatrywania_rows: list[Row]) -> dict:
+    """Parsuje przyczyny uchylenia, ich podstawy prawne i wskazania prawne."""
     entries: list[dict] = []
     expecting = False
     for row in przyczyny_rows:
@@ -602,6 +634,7 @@ def parse_uchylenie(przyczyny_rows: list[Row], zapatrywania_rows: list[Row]) -> 
 
 
 def parse_podpis(rows: list[Row]) -> dict:
+    """Odczytuje tekst podpisu i rozdziela go na wpisy z nazwiskami sędziów."""
     text = " ".join(r.flat for r in rows if r.flat)
     sedziowie = [s.strip() for s in re.split(r"\s+(?=(?:SS[OAR]|S[OAR])\s)", text) if s.strip()]
     return {"tekst": text or None, "sklad": sedziowie}
@@ -634,7 +667,7 @@ def parse_zalacznik(rows: list[Row]) -> dict:
 # --------------------------------------------------------------------------- #
 
 def parse_uk2_html(html: str, parser: str = "html.parser") -> dict | None:
-    """Zwraca słownik z danymi formularza UK 2 albo None, gdy formularza brak."""
+    """Parsuje sekcje formularza UK 2 i załączniki z HTML albo zwraca None, jeśli ich brak."""
     soup = BeautifulSoup(html, parser)
     for br in soup.find_all("br"):
         br.replace_with(" ")
@@ -693,7 +726,7 @@ def parse_uk2_html(html: str, parser: str = "html.parser") -> dict | None:
 
 
 def parse_judgment(obj: dict, parser: str | None = None) -> dict:
-    """Przetwarza jedno orzeczenie w formacie SAOS (obiekt z kluczem 'data')."""
+    """Parsuje jedno orzeczenie SAOS i łączy jego metadane z formularzem UK 2."""
     parser = parser or _pick_parser()
     data = obj.get("data", obj)
     meta = {
@@ -718,6 +751,7 @@ def parse_judgment(obj: dict, parser: str | None = None) -> dict:
 # --------------------------------------------------------------------------- #
 
 def _pick_parser() -> str:
+    """Wybiera lxml, jeśli jest dostępny, a w przeciwnym razie parser wbudowany w Pythona."""
     try:
         import lxml  # noqa: F401
         return "lxml"
@@ -726,6 +760,7 @@ def _pick_parser() -> str:
 
 
 def main() -> int:
+    """Odczytuje HTML lub JSON SAOS, parsuje dane i zapisuje JSON do pliku albo stdout."""
     ap = argparse.ArgumentParser(description="Wyciąga dane z formularza UK 2 do JSON.")
     ap.add_argument("input", help="plik .json (SAOS) / .html albo '-' dla stdin")
     ap.add_argument("-o", "--output", help="plik wyjściowy (domyślnie stdout)")

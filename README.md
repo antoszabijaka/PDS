@@ -145,6 +145,9 @@ połączenia z API SAOS.
 
 ## Układ projektu
 
+Szczegółowy opis modułów, przepływu danych i regexów znajduje się w
+[przewodniku po kodzie](./DOKUMENTACJA_KODU.md).
+
 ```text
 PDS/
 ├── eksploracja_sa_karne.py       # punkt wejścia analizatora SAOS

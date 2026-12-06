@@ -20,6 +20,8 @@ Judgment = dict[str, Any]
 
 @dataclass
 class ScanResult:
+    """Wybrane orzeczenia, liczniki skanowania i aktywne filtry wyszukiwania."""
+
     selected: list[Judgment] = field(default_factory=list)
     repertories: collections.Counter[str] = field(
         default_factory=collections.Counter
@@ -40,6 +42,7 @@ def _judgment_matches_filters(
     years: tuple[int, ...],
     courts: tuple[str, ...],
 ) -> bool:
+    """Sprawdza, czy wynik wyszukiwania pasuje do wybranych lat i sądów."""
     if years:
         judgment_date = judgment.get("judgmentDate", "")
         try:
@@ -85,7 +88,7 @@ def scan_appeals(
     courts: tuple[str, ...] = (),
     workers: int = 4,
 ) -> ScanResult:
-    """Scan SAOS pages and select or count judgments with the AKa repertory."""
+    """Skanuje strony sądów apelacyjnych, wybiera orzeczenia AKa i zbiera statystyki."""
     if workers < 1:
         raise ValueError("workers must be greater than zero")
     query = {
@@ -133,11 +136,13 @@ def scan_appeals(
     )
 
     def fetch_page(page_number: int) -> dict[str, Any]:
+        """Pobiera stronę wyników, korzystając z pierwszej odpowiedzi, jeśli to możliwe."""
         if page_number == 0:
             return first_page
         return client.search(**query, pageNumber=page_number)
 
     def iter_pages():
+        """Udostępnia skanowane strony; przy pełnym skanie pobiera je równolegle."""
         if scan_all_pages and workers > 1:
             with ThreadPoolExecutor(max_workers=workers) as executor:
                 futures = {
@@ -220,10 +225,11 @@ def scan_appeals(
 def find_judgment_in_saos(
     client: SaosClient, court: str, case_number: str
 ) -> tuple[str, list[Judgment]]:
-    """Check whether a case number exists in SAOS at the specified court."""
+    """Wyszukuje sygnaturę w SAOS i rozróżnia wyniki z tego oraz innych sądów."""
     results = client.search(caseNumber=case_number, pageSize=50)["items"]
 
     def court_name(judgment: Judgment) -> str:
+        """Zwraca nazwę sądu zapisaną w wyniku wyszukiwania SAOS."""
         division = judgment.get("division") or {}
         court_data = division.get("court") or {}
         return court_data.get("name", "")
@@ -247,7 +253,7 @@ def analyze_judgment(
     *,
     check_lower_court: bool = True,
 ) -> dict[str, Any]:
-    """Fetch a full judgment and build one output row."""
+    """Tworzy wiersz raportu ze szczegółów orzeczenia i opcjonalnego wyszukania wyroku I instancji."""
     data = client.judgment(search_result["id"])["data"]
     text = clean_text(data.get("textContent"))
     case_number = data["courtCases"][0]["caseNumber"]

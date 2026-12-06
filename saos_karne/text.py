@@ -1,3 +1,5 @@
+"""Czyszczenie tekstu i wzorcowe rozpoznawanie odwołań do orzeczeń."""
+
 from __future__ import annotations
 
 import html
@@ -29,13 +31,13 @@ COURT_ABBREVIATIONS = {
 
 
 def clean_text(text: str | None) -> str:
-    """Remove HTML tags and excess whitespace."""
+    """Usuwa znaczniki HTML, dekoduje encje i porządkuje białe znaki."""
     without_tags = re.sub(r"<[^>]+>", " ", text or "")
     return re.sub(r"\s+", " ", html.unescape(without_tags)).strip()
 
 
 def repertory(case_number: str | None) -> str:
-    """Return the case repertory, e.g. 'II AKa 620/24' -> 'AKa'."""
+    """Wyodrębnia repertorium z sygnatury albo zwraca znak '?', gdy go brak."""
     match = re.match(
         r"^\s*[IVXLC]+\s+([A-Za-zŁłŻżŚś]+)", case_number or ""
     )
@@ -43,7 +45,7 @@ def repertory(case_number: str | None) -> str:
 
 
 def normalize_court_name(name: str | None) -> str:
-    """Normalize a court name for comparison with SAOS records."""
+    """Ujednolica odstępy, interpunkcję i znane skróty w nazwie sądu."""
     normalized = re.sub(r"[\s\-–.]+", " ", (name or "").lower()).strip()
     for abbreviation, full_form in COURT_ABBREVIATIONS.items():
         normalized = re.sub(abbreviation, full_form, normalized)
@@ -51,6 +53,7 @@ def normalize_court_name(name: str | None) -> str:
 
 
 def _nominative_court_name(name: str) -> str:
+    """Odmienia rozpoznaną nazwę sądu do mianownika i usuwa nazwę wydziału."""
     name = re.sub(
         r"^S[ąa]du\s+Okręgowego", "Sąd Okręgowy", name.strip(), flags=re.I
     )
@@ -62,6 +65,7 @@ def _nominative_court_name(name: str) -> str:
 
 
 def find_lower_court_reference(text: str) -> dict[str, str | bool] | None:
+    """Rozpoznaje sąd, datę i sygnaturę wyroku I instancji, jeśli są dostępne."""
     match = LOWER_COURT_REFERENCE_PATTERN.search(text)
     if not match:
         start = re.search(LOWER_COURT_REFERENCE_START, text, re.IGNORECASE)
