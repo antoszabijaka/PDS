@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import collections
 import random
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -82,8 +83,11 @@ def scan_appeals(
     max_pages: int | None = None,
     years: tuple[int, ...] = (),
     courts: tuple[str, ...] = (),
+    workers: int = 4,
 ) -> ScanResult:
     """Scan SAOS pages and select or count judgments with the AKa repertory."""
+    if workers < 1:
+        raise ValueError("workers must be greater than zero")
     query = {
         "courtType": "COMMON",
         "ccCourtType": "APPEAL",
@@ -91,6 +95,11 @@ def scan_appeals(
         "sortingField": "DATABASE_ID",
         "sortingDirection": "ASC",
     }
+    if years:
+        query["judgmentDateFrom"] = f"{min(years):04d}-01-01"
+        query["judgmentDateTo"] = f"{max(years):04d}-12-31"
+
+    print("Fetching first search page...", flush=True)
     first_page = client.search(**query, pageNumber=0)
     total_results = first_page["info"]["totalResults"]
     total_pages = (total_results + page_size - 1) // page_size
@@ -123,10 +132,39 @@ def scan_appeals(
         f"scanning {len(page_numbers)})"
     )
 
-    for page_number in page_numbers:
-        page = first_page if page_number == 0 else client.search(
-            **query, pageNumber=page_number
-        )
+    def fetch_page(page_number: int) -> dict[str, Any]:
+        if page_number == 0:
+            return first_page
+        return client.search(**query, pageNumber=page_number)
+
+    def iter_pages():
+        if scan_all_pages and workers > 1:
+            with ThreadPoolExecutor(max_workers=workers) as executor:
+                futures = {
+                    executor.submit(fetch_page, page_number): page_number
+                    for page_number in page_numbers
+                }
+                pending = set(futures)
+                while pending:
+                    completed, pending = wait(
+                        pending,
+                        timeout=15,
+                        return_when=FIRST_COMPLETED,
+                    )
+                    if not completed:
+                        print(
+                            f"  Waiting for SAOS: {len(pending)} search pages remain...",
+                            flush=True,
+                        )
+                        continue
+                    for future in completed:
+                        yield futures[future], future.result()
+        else:
+            for page_number in page_numbers:
+                yield page_number, fetch_page(page_number)
+
+    selected_by_page: dict[int, list[Judgment]] = {}
+    for completed_pages, (page_number, page) in enumerate(iter_pages(), 1):
         page_aka: list[Judgment] = []
         for judgment in page["items"]:
             if not _judgment_matches_filters(
@@ -149,7 +187,7 @@ def scan_appeals(
 
         result.scanned_pages += 1
         if scan_all_pages:
-            result.selected.extend(page_aka)
+            selected_by_page[page_number] = page_aka
         elif max_per_page == 0:
             result.selected.extend(page_aka)
         else:
@@ -158,9 +196,11 @@ def scan_appeals(
             )
 
         print(
-            f"  page {page_number}: processed "
+            f"  pages completed {completed_pages}/{len(page_numbers)} "
+            f"(page {page_number}); processed "
             f"{sum(result.repertories.values())} judgments, "
-            f"found {result.repertories['AKa']} AKa"
+            f"found {result.repertories['AKa']} AKa",
+            flush=True,
         )
         if (
             not scan_all_pages
@@ -169,7 +209,10 @@ def scan_appeals(
         ):
             break
 
-    if not scan_all_pages:
+    if scan_all_pages:
+        for page_number in page_numbers:
+            result.selected.extend(selected_by_page[page_number])
+    else:
         result.selected = result.selected[:sample_size]
     return result
 

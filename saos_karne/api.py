@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +28,15 @@ class SaosClient:
         if self.retries < 1:
             raise ValueError("retries must be greater than zero")
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self._thread_local = threading.local()
+
+    def _session(self) -> requests.Session:
+        session = getattr(self._thread_local, "session", None)
+        if session is None:
+            session = requests.Session()
+            session.headers.update(HEADERS)
+            self._thread_local.session = session
+        return session
 
     def get_json(self, url: str, params: dict[str, Any] | None = None) -> Any:
         cache_key = hashlib.md5(
@@ -39,21 +50,27 @@ class SaosClient:
         last_error: Exception | None = None
         for attempt in range(self.retries):
             try:
-                response = requests.get(
-                    url, params=params, headers=HEADERS, timeout=60
-                )
+                response = self._session().get(url, params=params, timeout=60)
                 if response.status_code == 429 or response.status_code >= 500:
                     raise requests.HTTPError(f"status {response.status_code}")
                 response.raise_for_status()
                 data = response.json()
-                cache_file.write_text(
+                temp_file = cache_file.with_name(
+                    f"{cache_file.name}.{threading.get_ident()}.tmp"
+                )
+                temp_file.write_text(
                     json.dumps(data, ensure_ascii=False), encoding="utf-8"
                 )
+                os.replace(temp_file, cache_file)
                 time.sleep(self.pause)
                 return data
             except (requests.RequestException, ValueError) as error:
                 last_error = error
-                print(f"  ! Request failed ({error}); retrying in {delay}s")
+                print(
+                    f"  ! Request failed for {url} ({error}); "
+                    f"retrying in {delay}s",
+                    flush=True,
+                )
                 if attempt + 1 < self.retries:
                     time.sleep(delay)
                     delay *= 2

@@ -55,8 +55,14 @@ To pełny skan stron, więc może potrwać. Do testu ograniczonego przebiegu:
 python .\eksploracja_sa_karne.py --mode count --max-pages 2
 ```
 
-W trybach `count` i `all` strony są przeglądane po kolei. Użycie
+W trybach `count` i `all` strony są przetwarzane w kolejności. Użycie
 `--max-pages` ogranicza wynik do początku tego porządku.
+
+W trybach `all` i `count` strony oraz szczegóły orzeczeń pobierane są
+współbieżnie (domyślnie maksymalnie 4 zapytania naraz). Zmień `--workers`,
+jeśli API zacznie zwracać błędy limitu zapytań; odpowiedzi 429 są ponawiane
+z rosnącą przerwą. Konsola pokazuje liczbę zakończonych stron i analiz
+w trakcie pracy, a co 15 sekund informuje, jeśli nadal czeka na API.
 
 ### Wszystkie znalezione AKa
 
@@ -98,12 +104,36 @@ python .\eksploracja_sa_karne.py --mode all --court Warszawa --court Kraków
 ```
 
 Filtry działają łącznie we wszystkich trybach i są też zapisane w raporcie.
+Filtr roku jest przekazywany do SAOS, co ogranicza liczbę stron pobieranych
+z API. Przy kilku rozłącznych latach pobierany jest zakres od najwcześniejszego
+do najpóźniejszego roku, a potem zachowywane są tylko wybrane lata.
+
+Opcjonalnie można zapisać osobny JSON po parserze UK 2 dla każdego pobranego
+orzeczenia:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode all --year 2024 --skip-lower-court-check --uk2-output-dir .\results\uk2
+```
+
+Pliki są nazwane identyfikatorem SAOS. Gdy orzeczenie nie zawiera formularza
+UK 2, wynik parsera zapisuje informację w polu `blad`.
+
+Jeżeli pełne szczegóły orzeczeń są już w cache, można sparsować je ponownie
+bez wykonywania zapytań do API:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode parse-cache --uk2-output-dir .\results\uk2
+```
+
+Tryb `parse-cache` wybiera z cache tylko pełne szczegóły orzeczeń AKa. Można go
+dodatkowo ograniczyć filtrami `--year` i `--court`; `--cache-dir` wskazuje
+katalog cache, jeśli użyto innego niż domyślny.
 
 ## Opcje
 
 | Opcja | Domyślnie | Znaczenie |
 |---|---:|---|
-| `--mode` | `sample` | `sample`, `count` albo `all` |
+| `--mode` | `sample` | `sample`, `count`, `all` albo `parse-cache` |
 | `--sample-size` | `100` | Liczba orzeczeń w próbce; dotyczy trybu `sample` |
 | `--seed` | `1` | Ziarno losowania próbki |
 | `--max-per-page` | `5` | Limit AKa z jednej strony w próbce; `0` oznacza brak limitu |
@@ -111,9 +141,11 @@ Filtry działają łącznie we wszystkich trybach i są też zapisane w raporcie
 | `--max-pages` | bez limitu | Ogranicza liczbę stron; może dać częściowy wynik |
 | `--pause` | `0.4` | Pauza w sekundach po udanym zapytaniu API |
 | `--retries` | `5` | Liczba prób pobrania odpowiedzi API |
+| `--workers` | `4` | Maksymalna liczba równoległych zapytań API |
 | `--skip-lower-court-check` | wyłączona | Pomija oddzielne wyszukiwanie wyroku I instancji |
 | `--year` | bez limitu | Rok orzeczenia; opcję można powtarzać |
 | `--court` | bez limitu | Fragment nazwy sądu apelacyjnego; opcję można powtarzać |
+| `--uk2-output-dir` | wyłączone | Katalog osobnych wyników JSON parsera UK 2 |
 | `--cache-dir` | `cache` obok punktu wejścia | Katalog odpowiedzi API |
 | `--output-dir` | `results` obok punktu wejścia | Katalog plików wynikowych |
 

@@ -222,11 +222,28 @@ def pl_date_to_iso(text: str) -> str | None:
 def extract_checkboxes(rows: list[Row]) -> list[dict]:
     out = []
     for row in rows:
-        for cell in row.cells:
-            for p in cell.paragraphs:
-                m = CHECKBOX_RE.match(p)
+        for cell_index, cell in enumerate(row.cells):
+            for paragraph_index, paragraph in enumerate(cell.paragraphs):
+                m = CHECKBOX_RE.match(paragraph)
                 if m:
-                    out.append({"opis": m.group(2).strip(), "zaznaczone": m.group(1) in CHECKED})
+                    description = [m.group(2).strip()]
+                    for following_paragraph in cell.paragraphs[paragraph_index + 1:]:
+                        if CHECKBOX_RE.match(following_paragraph):
+                            break
+                        description.append(following_paragraph)
+
+                    for following_cell in row.cells[cell_index + 1:]:
+                        if any(
+                            CHECKBOX_RE.match(p)
+                            for p in following_cell.paragraphs
+                        ):
+                            break
+                        description.extend(following_cell.paragraphs)
+
+                    out.append({
+                        "opis": " ".join(part for part in description if part).strip(),
+                        "zaznaczone": m.group(1) in CHECKED,
+                    })
     return out
 
 
@@ -630,7 +647,7 @@ def parse_uk2_html(html: str, parser: str = "html.parser") -> dict | None:
                 continue
             form_started = True
         rows = parse_table(table)
-        if "Wpisać kolejny numer załącznika" in text:
+        if re.search(r"kolejny\s+numer\s+załącznika", text, re.I):
             attachments.append(rows)
         else:
             main_rows.extend(rows)
@@ -673,8 +690,9 @@ def parse_uk2_html(html: str, parser: str = "html.parser") -> dict | None:
     }
 
 
-def parse_judgment(obj: dict, parser: str = "html.parser") -> dict:
+def parse_judgment(obj: dict, parser: str | None = None) -> dict:
     """Przetwarza jedno orzeczenie w formacie SAOS (obiekt z kluczem 'data')."""
+    parser = parser or _pick_parser()
     data = obj.get("data", obj)
     meta = {
         "id": data.get("id"),

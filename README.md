@@ -72,8 +72,29 @@ python .\eksploracja_sa_karne.py --mode all --year 2024 --skip-lower-court-check
 python .\eksploracja_sa_karne.py --mode all --year 2023 --year 2024 --court Warszawa
 ```
 
+Domyślnie do 4 zapytań API działa równolegle. Możesz zmienić limit, np.
+`--workers 2`, jeśli API ogranicza liczbę zapytań.
+
+Żeby zapisać osobny JSON po parserze UK 2 dla każdego pobranego orzeczenia:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode all --year 2024 --skip-lower-court-check --uk2-output-dir .\results\uk2
+```
+
+Pliki trafiają do `results\uk2\` i są nazywane identyfikatorem SAOS. Jeśli
+orzeczenie nie zawiera formularza UK 2, jego JSON będzie zawierał pole `blad`.
+
+Jeśli szczegóły orzeczeń są już w cache, sparsuj je bez ponownego pobierania:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode parse-cache --uk2-output-dir .\results\uk2
+```
+
+Możesz zawęzić przetwarzanie cache, np. `--year 2024 --court Warszawa`.
+
 Pozostałe opcje sterujące obejmują `--page-size`, `--max-per-page`, `--pause`,
-`--retries`, `--year`, `--court`, `--cache-dir` i `--output-dir`. Opisy i wartości domyślne są
+`--retries`, `--workers`, `--year`, `--court`, `--cache-dir` i `--output-dir`.
+Opisy i wartości domyślne są
 dostępne przez `--help`. Szczegółowa instrukcja:
 [saos_karne/README.md](saos_karne/README.md).
 

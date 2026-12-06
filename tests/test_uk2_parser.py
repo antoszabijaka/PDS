@@ -2,7 +2,7 @@ import unittest
 
 from bs4 import BeautifulSoup
 
-from uk2_parser import parse_table, table_records
+from uk2_parser import parse_table, parse_uk2_html, table_records
 
 
 class ParseTableRowspanTests(unittest.TestCase):
@@ -53,6 +53,67 @@ class ParseTableRowspanTests(unittest.TestCase):
             [(cell.col, cell.colspan, cell.flat) for cell in rows[1].cells],
             [(2, 2, "right pair"), (4, 1, "last")],
         )
+
+
+class ParseUk2CheckboxTests(unittest.TestCase):
+    def test_checkbox_in_own_cell_uses_adjacent_label_and_separates_annex(self) -> None:
+        html = """
+        <table>
+          <tr><td>Formularz UK 2</td></tr>
+          <tr><td>0.11.3. Granice zaskarżenia</td></tr>
+          <tr><td>0.11.3.1. Kierunek i zakres zaskarżenia</td></tr>
+          <tr><td>☒ na korzyść</td></tr>
+          <tr><td>0.11.3.2. Podniesione zarzuty</td></tr>
+          <tr>
+            <td>☒</td>
+            <td>art. 438 pkt 1 k.p.k. – obraza prawa materialnego</td>
+          </tr>
+          <tr>
+            <td>☐</td>
+            <td>art. 439 k.p.k.</td>
+          </tr>
+          <tr><td>0.11.4. Wnioski</td></tr>
+          <tr>
+            <td>☒</td><td>uchylenie</td>
+            <td>☐</td><td>zmiana</td>
+          </tr>
+        </table>
+        <table>
+          <tr><td>0.11.3. Granice zaskarżenia</td></tr>
+          <tr><td>Kolejny numer załącznika 1</td></tr>
+          <tr><td>Podmiot wnoszący apelację</td><td>obrońca</td></tr>
+        </table>
+        """
+
+        parsed = parse_uk2_html(html)
+        self.assertIsNotNone(parsed)
+        assert parsed is not None
+        limits = parsed["czesc_wstepna"]["granice_zaskarzenia"]
+
+        self.assertEqual(
+            limits["zarzuty"]["opcje"],
+            [
+                {
+                    "podstawa": "art. 438 pkt 1 k.p.k.",
+                    "opis": "obraza prawa materialnego",
+                    "zaznaczone": True,
+                },
+                {
+                    "podstawa": "art. 439 k.p.k.",
+                    "opis": None,
+                    "zaznaczone": False,
+                },
+            ],
+        )
+        self.assertEqual(
+            limits["wnioski"]["opcje"],
+            [
+                {"opis": "uchylenie", "zaznaczone": True},
+                {"opis": "zmiana", "zaznaczone": False},
+            ],
+        )
+        self.assertEqual(len(parsed["zalaczniki"]), 1)
+        self.assertEqual(limits["zarzuty"]["podniesione"], [limits["zarzuty"]["opcje"][0]])
 
 
 if __name__ == "__main__":

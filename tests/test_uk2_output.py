@@ -1,0 +1,93 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from saos_karne.cli import parse_cached_appeals, write_uk2_json
+
+
+class Uk2JsonOutputTests(unittest.TestCase):
+    def test_writes_parser_result_to_file_named_by_saos_id(self) -> None:
+        class FakeClient:
+            def judgment(self, judgment_id):
+                return {
+                    "data": {
+                        "id": judgment_id,
+                        "courtCases": [{"caseNumber": "II AKa 10/24"}],
+                        "judgmentDate": "2024-01-02",
+                        "judgmentType": "JUDGMENT",
+                        "division": {
+                            "court": {"name": "Sąd Apelacyjny"},
+                            "name": "II Wydział",
+                        },
+                        "textContent": "<html><body>No form</body></html>",
+                    }
+                }
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output_dir = Path(temporary_directory)
+            output_file = write_uk2_json(FakeClient(), 42, output_dir)
+            result = json.loads(output_file.read_text(encoding="utf-8"))
+
+        self.assertEqual(output_file.name, "42.json")
+        self.assertEqual(result["metadane"]["sygnatura"], "II AKa 10/24")
+        self.assertIn("blad", result)
+
+    def test_parse_cache_processes_only_matching_full_aka_judgments(self) -> None:
+        def judgment(
+            judgment_id: int,
+            case_number: str,
+            date: str,
+            court: str,
+        ) -> dict:
+            return {
+                "data": {
+                    "id": judgment_id,
+                    "courtCases": [{"caseNumber": case_number}],
+                    "judgmentDate": date,
+                    "judgmentType": "JUDGMENT",
+                    "division": {
+                        "court": {"name": court},
+                        "name": "II Wydział",
+                    },
+                    "textContent": "<html><body>No form</body></html>",
+                }
+            }
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            cache_dir = root / "cache"
+            cache_dir.mkdir()
+            (cache_dir / "aka-match.json").write_text(
+                json.dumps(judgment(42, "II AKa 10/24", "2024-01-02", "Sąd Apelacyjny w Warszawie")),
+                encoding="utf-8",
+            )
+            (cache_dir / "aka-other-year.json").write_text(
+                json.dumps(judgment(43, "II AKa 11/23", "2023-01-02", "Sąd Apelacyjny w Warszawie")),
+                encoding="utf-8",
+            )
+            (cache_dir / "other-repertory.json").write_text(
+                json.dumps(judgment(44, "II ACa 12/24", "2024-01-02", "Sąd Apelacyjny w Warszawie")),
+                encoding="utf-8",
+            )
+            (cache_dir / "search-page.json").write_text(
+                json.dumps({"items": [{"id": 42}]}),
+                encoding="utf-8",
+            )
+
+            count = parse_cached_appeals(
+                cache_dir,
+                root / "parsed",
+                years=(2024,),
+                courts=("Warszawa",),
+            )
+            result = json.loads(
+                (root / "parsed" / "42.json").read_text(encoding="utf-8")
+            )
+
+        self.assertEqual(count, 1)
+        self.assertEqual(result["metadane"]["id"], 42)
+
+
+if __name__ == "__main__":
+    unittest.main()

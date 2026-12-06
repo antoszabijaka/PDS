@@ -1,12 +1,97 @@
 from __future__ import annotations
 
 import argparse
+import json
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-from .analysis import ScanResult, analyze_judgment, scan_appeals
+from .analysis import (
+    ScanResult,
+    _judgment_matches_filters,
+    analyze_judgment,
+    scan_appeals,
+)
 from .api import SaosClient
 from .reports import write_analysis_reports, write_count_report
+from .text import repertory
+from uk2_parser import parse_judgment
+
+
+def _write_parsed_result(
+    judgment_id: int | str,
+    parsed: dict[str, Any],
+    output_dir: Path,
+) -> Path:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_file = output_dir / f"{judgment_id}.json"
+    output_file.write_text(
+        json.dumps(parsed, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return output_file
+
+
+def write_uk2_json(
+    client: SaosClient,
+    judgment_id: int | str,
+    output_dir: Path,
+) -> Path:
+    """Parse one cached SAOS judgment and save its UK 2 JSON."""
+    parsed = parse_judgment(client.judgment(judgment_id))
+    return _write_parsed_result(judgment_id, parsed, output_dir)
+
+
+def parse_cached_appeals(
+    cache_dir: Path,
+    output_dir: Path,
+    *,
+    years: tuple[int, ...] = (),
+    courts: tuple[str, ...] = (),
+) -> int:
+    """Parse cached full details for AKa judgments without making API requests."""
+    if not cache_dir.is_dir():
+        raise FileNotFoundError(f"SAOS cache directory does not exist: {cache_dir}")
+
+    cache_files = sorted(cache_dir.glob("*.json"))
+    print(f"Scanning {len(cache_files)} cached SAOS responses...", flush=True)
+    cached_judgments: list[tuple[int | str, dict[str, Any], str]] = []
+    for cache_file in cache_files:
+        response = json.loads(cache_file.read_text(encoding="utf-8"))
+        data = response.get("data") if isinstance(response, dict) else None
+        if not isinstance(data, dict):
+            continue
+        cases = data.get("courtCases") or []
+        case_number = cases[0].get("caseNumber", "") if cases else ""
+        if repertory(case_number) != "AKa":
+            continue
+        if not _judgment_matches_filters(
+            data,
+            years=years,
+            courts=courts,
+        ):
+            continue
+        judgment_id = data.get("id")
+        if judgment_id is None:
+            raise ValueError(f"Cached AKa judgment has no ID: {cache_file}")
+        cached_judgments.append((judgment_id, response, case_number))
+
+    print(f"Found {len(cached_judgments)} cached AKa judgments to parse.", flush=True)
+    for index, (judgment_id, response, case_number) in enumerate(
+        cached_judgments, 1
+    ):
+        output_file = _write_parsed_result(
+            judgment_id,
+            parse_judgment(response),
+            output_dir,
+        )
+        print(
+            f"[{index}/{len(cached_judgments)}] {case_number}: "
+            f"saved {output_file.name}",
+            flush=True,
+        )
+    return len(cached_judgments)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -15,11 +100,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--mode",
-        choices=("sample", "all", "count"),
+        choices=("sample", "all", "count", "parse-cache"),
         default="sample",
         help=(
             "sample: random sample; all: every AKa judgment; "
-            "count: count repertories without individual judgment requests"
+            "count: count repertories; parse-cache: parse already cached judgments"
         ),
     )
     parser.add_argument(
@@ -47,6 +132,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--retries", type=int, default=5, help="number of attempts for each API request"
     )
     parser.add_argument(
+        "--workers",
+        type=int,
+        default=4,
+        help="maximum concurrent API requests (use a low value to avoid rate limits)",
+    )
+    parser.add_argument(
         "--skip-lower-court-check",
         action="store_true",
         help="skip the separate lookup for first-instance judgments",
@@ -65,6 +156,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         help="filter by appellate court name (substring match); option can be repeated",
+    )
+    parser.add_argument(
+        "--uk2-output-dir",
+        type=Path,
+        help="optionally save one parsed UK 2 JSON per judgment in this directory",
     )
     parser.add_argument(
         "--cache-dir",
@@ -92,16 +188,30 @@ def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
         parser.error("--pause must not be negative")
     if args.retries < 1:
         parser.error("--retries must be greater than zero")
+    if args.workers < 1:
+        parser.error("--workers must be greater than zero")
     if any(year < 1000 or year > 9999 for year in args.years):
         parser.error("--year must be a four-digit year")
     if any(not court.strip() for court in args.courts):
         parser.error("--court must not be empty")
+    if args.mode == "count" and args.uk2_output_dir is not None:
+        parser.error("--uk2-output-dir cannot be used with count mode")
 
 
-def run(args: argparse.Namespace, *, script_dir: Path) -> ScanResult:
+def run(args: argparse.Namespace, *, script_dir: Path) -> ScanResult | None:
     cache_dir = args.cache_dir or script_dir / "cache"
     output_dir = args.output_dir or script_dir / "results"
     output_dir.mkdir(parents=True, exist_ok=True)
+    uk2_output_dir = args.uk2_output_dir or output_dir / "uk2"
+    if args.mode == "parse-cache":
+        parse_cached_appeals(
+            cache_dir,
+            uk2_output_dir,
+            years=tuple(dict.fromkeys(args.years)),
+            courts=tuple(dict.fromkeys(court.strip() for court in args.courts)),
+        )
+        return None
+
     client = SaosClient(
         cache_dir=cache_dir,
         pause=args.pause,
@@ -121,27 +231,76 @@ def run(args: argparse.Namespace, *, script_dir: Path) -> ScanResult:
         max_pages=args.max_pages,
         years=tuple(dict.fromkeys(args.years)),
         courts=tuple(dict.fromkeys(court.strip() for court in args.courts)),
+        workers=args.workers,
     )
 
     if count_only:
         write_count_report(scan, output_dir)
         return scan
 
-    rows: list[dict[str, Any]] = []
     check_lower_court = not args.skip_lower_court_check
-    for index, judgment in enumerate(scan.selected, 1):
-        row = analyze_judgment(
-            client,
-            judgment,
-            check_lower_court=check_lower_court,
-        )
-        rows.append(row)
-        print(
-            f"[{index}/{len(scan.selected)}] {row['appeal_case_number']:16} "
-            f"{row['judgment_type']:9} -> "
-            f"{row['lower_case_number'] or '-':16} {row['lower_court_status']}"
-        )
+    analyze = partial(
+        analyze_judgment,
+        client,
+        check_lower_court=check_lower_court,
+    )
+    save_uk2 = args.uk2_output_dir is not None
 
+    def process_judgment(
+        judgment: dict[str, Any],
+    ) -> tuple[dict[str, Any], Path | None]:
+        row = analyze(judgment)
+        parsed_path = (
+            write_uk2_json(client, judgment["id"], uk2_output_dir)
+            if save_uk2
+            else None
+        )
+        return row, parsed_path
+
+    print(
+        f"Analyzing {len(scan.selected)} judgments "
+        f"with up to {args.workers} concurrent workers...",
+        flush=True,
+    )
+    rows_by_index: dict[int, dict[str, Any]] = {}
+    with ThreadPoolExecutor(max_workers=args.workers) as executor:
+        futures = {
+            executor.submit(process_judgment, judgment): index
+            for index, judgment in enumerate(scan.selected)
+        }
+        pending = set(futures)
+        completed_count = 0
+        while pending:
+            completed, pending = wait(
+                pending,
+                timeout=15,
+                return_when=FIRST_COMPLETED,
+            )
+            if not completed:
+                print(
+                    f"  Waiting for SAOS: {len(pending)} judgments remain...",
+                    flush=True,
+                )
+                continue
+            for future in completed:
+                completed_count += 1
+                index = futures[future]
+                row, parsed_path = future.result()
+                rows_by_index[index] = row
+                parsed_status = (
+                    f" | UK 2 JSON: {parsed_path.name}"
+                    if parsed_path is not None
+                    else ""
+                )
+                print(
+                    f"[{completed_count}/{len(futures)}] "
+                    f"{row['appeal_case_number']:16} {row['judgment_type']:9} -> "
+                    f"{row['lower_case_number'] or '-':16} "
+                    f"{row['lower_court_status']}{parsed_status}",
+                    flush=True,
+                )
+
+    rows = [rows_by_index[index] for index in range(len(scan.selected))]
     mode = "all" if args.mode == "all" else "sample"
     write_analysis_reports(
         scan,
