@@ -99,6 +99,17 @@ jako listy identyfikatorów. Pełne teksty nadal są brane z cache:
 python .\eksploracja_sa_karne.py --mode parse-results --results-file .\results\sa_aka_all_seed1.csv
 ```
 
+Po sparsowaniu JSON-ów formularza UK 2 możesz zebrać ich przegląd w jednej
+tabeli i krótkim raporcie tekstowym:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode explore-uk2
+```
+
+Domyślnie wczytywane są pliki z `results\uk2\`, a wyniki trafiają do
+`results\uk2_exploration.csv` i `results\uk2_exploration_summary.txt`.
+Opcje `--uk2-output-dir` i `--output-dir` pozwalają wskazać inne katalogi.
+
 Pozostałe opcje sterujące obejmują `--page-size`, `--max-per-page`, `--pause`,
 `--retries`, `--workers`, `--year`, `--court`, `--cache-dir` i `--output-dir`.
 Opisy i wartości domyślne są

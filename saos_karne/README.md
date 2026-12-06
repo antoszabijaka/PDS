@@ -139,11 +139,25 @@ Raport CSV służy tu jako lista identyfikatorów; pełne teksty formularzy są
 odczytywane z właściwych plików cache. Nie są wykonywane żądania do API.
 Powtórzone identyfikatory w CSV dadzą tylko jeden wynik JSON na orzeczenie.
 
+### Eksploracja JSON-ów UK 2
+
+Po utworzeniu plików parsera możesz zebrać dane z `results\uk2\` do jednego
+raportu CSV i podsumowania częstości:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode explore-uk2
+```
+
+Wyniki zapisują się jako `results\uk2_exploration.csv` oraz
+`results\uk2_exploration_summary.txt`. CSV zawiera metadane orzeczenia,
+podmiot wnoszący apelację, kierunek i zakres zaskarzenia, liczbę zarzutów,
+wybrane wnioski i informację o błędach parsera.
+
 ## Opcje
 
 | Opcja | Domyślnie | Znaczenie |
 |---|---:|---|
-| `--mode` | `sample` | `sample`, `count`, `all`, `parse-cache` albo `parse-results` |
+| `--mode` | `sample` | `sample`, `count`, `all`, `parse-cache`, `parse-results` albo `explore-uk2` |
 | `--sample-size` | `100` | Liczba orzeczeń w próbce; dotyczy trybu `sample` |
 | `--seed` | `1` | Ziarno losowania próbki |
 | `--max-per-page` | `5` | Limit AKa z jednej strony w próbce; `0` oznacza brak limitu |

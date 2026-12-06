@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from saos_karne.cli import (
+    explore_uk2_json,
     parse_cached_appeals,
     parse_results_file,
     write_uk2_json,
@@ -13,6 +14,58 @@ from saos_karne.api import API_URL, SaosClient
 
 
 class Uk2JsonOutputTests(unittest.TestCase):
+    def test_explore_uk2_json_writes_csv_and_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            uk2_dir = root / "uk2"
+            uk2_dir.mkdir()
+            (uk2_dir / "42.json").write_text(
+                json.dumps(
+                    {
+                        "metadane": {
+                            "id": 42,
+                            "sygnatura": "II AKa 10/24",
+                            "data_orzeczenia": "2024-01-02",
+                            "sad": "Sąd Apelacyjny w Warszawie",
+                        },
+                        "formularz_uk2": {
+                            "typ": "UK 2",
+                            "czesc_wstepna": {
+                                "podmiot_wnoszacy_apelacje": {
+                                    "wybrane": ["oskarżony"]
+                                },
+                                "granice_zaskarzenia": {
+                                    "kierunek": "na korzyść",
+                                    "zakres": "w całości",
+                                    "zarzuty": {
+                                        "podniesione": [
+                                            {"podstawa": "art. 438 pkt 2 k.p.k."}
+                                        ]
+                                    },
+                                    "wnioski": {"wybrane": ["zmiana"]},
+                                },
+                            },
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (uk2_dir / "43.json").write_text("{not-json", encoding="utf-8")
+
+            processed, csv_path, summary_path = explore_uk2_json(
+                uk2_dir,
+                root / "results",
+            )
+
+            csv_text = csv_path.read_text(encoding="utf-8")
+            summary_text = summary_path.read_text(encoding="utf-8")
+
+        self.assertEqual(processed, 2)
+        self.assertIn("II AKa 10/24", csv_text)
+        self.assertIn("niepoprawny JSON", csv_text)
+        self.assertIn("Niepoprawne JSON-y lub wartości: 1", summary_text)
+        self.assertIn("Pliki z formularzem UK 2: 1", summary_text)
+
     def test_writes_parser_result_to_file_named_by_saos_id(self) -> None:
         class FakeClient:
             def judgment(self, judgment_id):

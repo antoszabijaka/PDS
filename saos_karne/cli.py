@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import collections
 import csv
 import json
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -160,6 +161,194 @@ def parse_results_file(
     return len(judgment_ids)
 
 
+def explore_uk2_json(
+    uk2_dir: Path,
+    output_dir: Path,
+) -> tuple[int, Path, Path]:
+    """Eksploruje sparsowane JSON-y UK 2 i zapisuje tabelę oraz podsumowanie."""
+    if not uk2_dir.is_dir():
+        raise FileNotFoundError(f"UK 2 JSON directory does not exist: {uk2_dir}")
+
+    csv_path = output_dir / "uk2_exploration.csv"
+    summary_path = output_dir / "uk2_exploration_summary.txt"
+    fields = [
+        "id",
+        "sygnatura",
+        "data_orzeczenia",
+        "rodzaj_orzeczenia",
+        "sad",
+        "wydzial",
+        "formularz_typ",
+        "podmiot_wnoszacy",
+        "kierunek_zaskarzenia",
+        "zakres_zaskarzenia",
+        "liczba_zalacznikow",
+        "liczba_zarzutow",
+        "wnioski",
+        "stanowisko_sadu",
+        "blad",
+    ]
+
+    courts = collections.Counter()
+    directions = collections.Counter()
+    scopes = collections.Counter()
+    appellants = collections.Counter()
+    objections = collections.Counter()
+    motions = collections.Counter()
+    years = collections.Counter()
+    invalid_count = 0
+    form_count = 0
+    error_count = 0
+    processed_count = 0
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with csv_path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=fields)
+        writer.writeheader()
+
+        for json_file in sorted(uk2_dir.glob("*.json")):
+            processed_count += 1
+            try:
+                result = json.loads(json_file.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                invalid_count += 1
+                writer.writerow({"id": json_file.stem, "blad": "niepoprawny JSON"})
+                continue
+            if not isinstance(result, dict):
+                invalid_count += 1
+                writer.writerow({"id": json_file.stem, "blad": "JSON nie jest obiektem"})
+                continue
+
+            metadata = result.get("metadane") or {}
+            form = result.get("formularz_uk2") or {}
+            error = result.get("blad")
+            if not isinstance(metadata, dict):
+                metadata = {}
+            if not isinstance(form, dict):
+                form = {}
+
+            row: dict[str, Any] = {
+                "id": metadata.get("id") or json_file.stem,
+                "sygnatura": metadata.get("sygnatura"),
+                "data_orzeczenia": metadata.get("data_orzeczenia"),
+                "rodzaj_orzeczenia": metadata.get("rodzaj_orzeczenia"),
+                "sad": metadata.get("sad"),
+                "wydzial": metadata.get("wydzial"),
+                "formularz_typ": form.get("typ"),
+                "liczba_zalacznikow": form.get("liczba_zalacznikow"),
+                "blad": error,
+            }
+
+            if form:
+                form_count += 1
+            if error:
+                error_count += 1
+
+            court = metadata.get("sad")
+            if court:
+                courts[str(court)] += 1
+
+            date = metadata.get("data_orzeczenia")
+            if isinstance(date, str) and len(date) >= 4:
+                years[date[:4]] += 1
+
+            initial = form.get("czesc_wstepna") or {}
+            if not isinstance(initial, dict):
+                initial = {}
+
+            applicant = initial.get("podmiot_wnoszacy_apelacje") or {}
+            applicant_choices = (
+                applicant.get("wybrane", [])
+                if isinstance(applicant, dict)
+                else []
+            )
+            applicant_text = "; ".join(
+                str(choice) for choice in applicant_choices
+                if choice
+            )
+            row["podmiot_wnoszacy"] = applicant_text or None
+            for choice in applicant_choices:
+                if choice:
+                    appellants[str(choice)] += 1
+
+            boundaries = initial.get("granice_zaskarzenia") or {}
+            if not isinstance(boundaries, dict):
+                boundaries = {}
+            direction = boundaries.get("kierunek")
+            scope = boundaries.get("zakres")
+            row["kierunek_zaskarzenia"] = direction
+            row["zakres_zaskarzenia"] = scope
+            if direction:
+                directions[str(direction)] += 1
+            if scope:
+                scopes[str(scope)] += 1
+
+            objections_data = boundaries.get("zarzuty") or {}
+            raised = (
+                objections_data.get("podniesione", [])
+                if isinstance(objections_data, dict)
+                else []
+            )
+            row["liczba_zarzutow"] = len(raised) if isinstance(raised, list) else 0
+            if isinstance(raised, list):
+                for objection in raised:
+                    if isinstance(objection, dict):
+                        label = objection.get("podstawa") or objection.get("opis")
+                        if label:
+                            objections[str(label)] += 1
+
+            motions_data = boundaries.get("wnioski") or {}
+            motion_choices = (
+                motions_data.get("wybrane", [])
+                if isinstance(motions_data, dict)
+                else []
+            )
+            motion_text = "; ".join(
+                str(choice) for choice in motion_choices
+                if choice
+            )
+            row["wnioski"] = motion_text or None
+            for choice in motion_choices:
+                if choice:
+                    motions[str(choice)] += 1
+
+            position = form.get("stanowisko")
+            if isinstance(position, dict):
+                position_text = position.get("tekst") or position.get("opis")
+            else:
+                position_text = position
+            row["stanowisko_sadu"] = position_text
+
+            writer.writerow(row)
+
+    def counter_lines(title: str, counter: collections.Counter) -> list[str]:
+        lines = [f"\n=== {title} ==="]
+        for name, count in counter.most_common():
+            lines.append(f"  {count:6}  {name}")
+        return lines
+
+    lines = [
+        f"Skanowane pliki JSON: {processed_count}",
+        f"Poprawne obiekty: {processed_count - invalid_count}",
+        f"Niepoprawne JSON-y lub wartości: {invalid_count}",
+        f"Pliki z formularzem UK 2: {form_count}",
+        f"Pliki z polem blad: {error_count}",
+    ]
+    lines.extend(counter_lines("Sądy", courts))
+    lines.extend(counter_lines("Rok orzeczenia", years))
+    lines.extend(counter_lines("Podmiot wnoszący apelację", appellants))
+    lines.extend(counter_lines("Kierunek zaskarzenia", directions))
+    lines.extend(counter_lines("Zakres zaskarzenia", scopes))
+    lines.extend(counter_lines("Wnioski", motions))
+    lines.extend(counter_lines("Zarzuty", objections))
+    summary_path.write_text("\n".join(lines), encoding="utf-8")
+
+    printable_lines = "\n".join(lines).encode("ascii", "replace").decode("ascii")
+    print("\n" + printable_lines)
+    print(f"\nSaved: {csv_path}\nSummary: {summary_path}")
+    return processed_count, csv_path, summary_path
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Tworzy parser argumentów terminala i definiuje dostępne tryby oraz opcje."""
     parser = argparse.ArgumentParser(
@@ -167,12 +356,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--mode",
-        choices=("sample", "all", "count", "parse-cache", "parse-results"),
+        choices=("sample", "all", "count", "parse-cache", "parse-results", "explore-uk2"),
         default="sample",
         help=(
             "sample: random sample; all: every AKa judgment; "
             "count: count repertories; parse-cache: parse cached AKa judgments; "
-            "parse-results: parse judgments listed in a results CSV"
+            "parse-results: parse judgments listed in a results CSV; "
+            "explore-uk2: summarize parsed UK 2 JSON files"
         ),
     )
     parser.add_argument(
@@ -282,6 +472,9 @@ def run(args: argparse.Namespace, *, script_dir: Path) -> ScanResult | None:
     output_dir = args.output_dir or script_dir / "results"
     output_dir.mkdir(parents=True, exist_ok=True)
     uk2_output_dir = args.uk2_output_dir or output_dir / "uk2"
+    if args.mode == "explore-uk2":
+        explore_uk2_json(uk2_output_dir, output_dir)
+        return None
     if args.mode == "parse-cache":
         parse_cached_appeals(
             cache_dir,

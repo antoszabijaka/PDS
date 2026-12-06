@@ -35,6 +35,7 @@ Najważniejsze funkcje są pogrupowane według odpowiedzialności:
 | `run()` | Kieruje wykonaniem wybranego trybu i zapisuje wyniki. |
 | `parse_cached_appeals()` | Parsuje z cache pełne orzeczenia `AKa`, bez API. |
 | `parse_results_file()` | Bierze listę ID z CSV, a pełne dane orzeczeń z cache. |
+| `explore_uk2_json()` | Łączy JSON-y UK 2 w tabelę CSV i podsumowanie częstości. |
 | `write_uk2_json()` | Zapisuje wynik parsera UK 2 dla jednego orzeczenia. |
 | `main()` | Łączy parsowanie argumentów, walidację i uruchomienie. |
 
