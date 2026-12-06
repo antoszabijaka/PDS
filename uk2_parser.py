@@ -42,6 +42,7 @@ from bs4 import BeautifulSoup, Tag
 CHECKED = "☒☑✔✓"
 UNCHECKED = "☐"
 CHECKBOX_RE = re.compile(rf"^\s*([{UNCHECKED}{CHECKED}])\s*(.*)$", re.S)
+DASH_PLACEHOLDER_RE = re.compile(r"^[-‐‑‒–—―−]{2,}$")
 NUM_RE = re.compile(r"^\d+(\.\d+)*\.?$")
 
 MONTHS = {
@@ -88,7 +89,8 @@ SECTION_PATTERNS: list[tuple[str, re.Pattern]] = [
 
 def norm(text: str) -> str:
     """Normalizuje białe znaki (w tym nbsp)."""
-    return re.sub(r"\s+", " ", text.replace("\xa0", " ")).strip()
+    normalized = re.sub(r"\s+", " ", text.replace("\xa0", " ")).strip()
+    return "" if DASH_PLACEHOLDER_RE.fullmatch(normalized) else normalized
 
 
 @dataclass

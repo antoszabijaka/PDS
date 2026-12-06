@@ -2,7 +2,7 @@ import unittest
 
 from bs4 import BeautifulSoup
 
-from uk2_parser import parse_table, parse_uk2_html, table_records
+from uk2_parser import norm, parse_table, parse_uk2_html, table_records
 
 
 class ParseTableRowspanTests(unittest.TestCase):
@@ -114,6 +114,17 @@ class ParseUk2CheckboxTests(unittest.TestCase):
         )
         self.assertEqual(len(parsed["zalaczniki"]), 1)
         self.assertEqual(limits["zarzuty"]["podniesione"], [limits["zarzuty"]["opcje"][0]])
+
+
+class DashPlaceholderTests(unittest.TestCase):
+    def test_dash_only_placeholders_are_empty_but_text_hyphens_remain(self) -> None:
+        for placeholder in ("---", "-----", "———", "−−−"):
+            with self.subTest(placeholder=placeholder):
+                self.assertEqual(norm(placeholder), "")
+
+        self.assertEqual(norm("art. 438 pkt 1a k.p.k."), "art. 438 pkt 1a k.p.k.")
+        self.assertEqual(norm("stan faktyczny — wniosek"), "stan faktyczny — wniosek")
+        self.assertEqual(norm("-"), "-")
 
 
 if __name__ == "__main__":

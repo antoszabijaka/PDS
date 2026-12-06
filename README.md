@@ -128,7 +128,9 @@ Get-Content -Raw .\judgment.json | python .\uk2_parser.py -
 Wyniki są zapisywane jako JSON UTF-8. Pola wynikowe zachowują polskie nazwy
 sekcji i terminologię formularza. Parser uwzględnia pozycje kolumn w tabelach
 z `rowspan` i `colspan`; testy regresyjne tego zachowania znajdują się w
-`tests\`.
+`tests\`. Pola zawierające wyłącznie ciąg kresek, używany w formularzu jako
+placeholder, są zapisywane jako puste; myślniki w normalnym tekście pozostają
+bez zmian.
 
 ## Testy
 
