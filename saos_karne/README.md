@@ -129,11 +129,21 @@ Tryb `parse-cache` wybiera z cache tylko pełne szczegóły orzeczeń AKa. Możn
 dodatkowo ograniczyć filtrami `--year` i `--court`; `--cache-dir` wskazuje
 katalog cache, jeśli użyto innego niż domyślny.
 
+Jeśli chcesz sparsować tylko orzeczenia z konkretnego raportu CSV, użyj:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode parse-results --results-file .\results\sa_aka_all_seed1.csv
+```
+
+Raport CSV służy tu jako lista identyfikatorów; pełne teksty formularzy są
+odczytywane z właściwych plików cache. Nie są wykonywane żądania do API.
+Powtórzone identyfikatory w CSV dadzą tylko jeden wynik JSON na orzeczenie.
+
 ## Opcje
 
 | Opcja | Domyślnie | Znaczenie |
 |---|---:|---|
-| `--mode` | `sample` | `sample`, `count`, `all` albo `parse-cache` |
+| `--mode` | `sample` | `sample`, `count`, `all`, `parse-cache` albo `parse-results` |
 | `--sample-size` | `100` | Liczba orzeczeń w próbce; dotyczy trybu `sample` |
 | `--seed` | `1` | Ziarno losowania próbki |
 | `--max-per-page` | `5` | Limit AKa z jednej strony w próbce; `0` oznacza brak limitu |
@@ -148,6 +158,7 @@ katalog cache, jeśli użyto innego niż domyślny.
 | `--uk2-output-dir` | wyłączone | Katalog osobnych wyników JSON parsera UK 2 |
 | `--cache-dir` | `cache` obok punktu wejścia | Katalog odpowiedzi API |
 | `--output-dir` | `results` obok punktu wejścia | Katalog plików wynikowych |
+| `--results-file` | wymagany dla `parse-results` | CSV z kolumną `id`, wybierający orzeczenia do parsowania |
 
 Przykład zmiany tempa i katalogu wyników:
 

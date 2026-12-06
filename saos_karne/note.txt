@@ -1,0 +1,84 @@
+
+=== Repertories on scanned appellate-court pages ===
+  ACa    39946
+  AUa    23223
+  AKa    14134
+  ACz    3948
+  AGa    3327
+  AUz    1350
+  S      1033
+  APa    881
+  AKz    664
+  AKzw   437
+  ACo    183
+  APz    119
+  AKo    98
+  AGz    83
+  APo    57
+  AGo    45
+  AKp    22
+  AUo    1
+
+=== Divisions with AKa judgments ===
+  14134  II Wydział Karny
+
+=== All AKa judgments: 14134 judgments ===
+Judgment types: Counter({'SENTENCE': 12470, 'REASONS': 1641, 'DECISION': 23})
+Non-empty lowerCourtJudgments field: 0
+Appeal courts:
+   2906  Sąd Apelacyjny w Warszawie
+   2622  Sąd Apelacyjny we Wrocławiu
+   2060  Sąd Apelacyjny w Poznaniu
+   1795  Sąd Apelacyjny w Katowicach
+   1711  Sąd Apelacyjny w Szczecinie
+   1035  Sąd Apelacyjny w Gdańsku
+    694  Sąd Apelacyjny w Białymstoku
+    557  Sąd Apelacyjny w Łodzi
+    501  Sąd Apelacyjny w Lublinie
+    177  Sąd Apelacyjny w Krakowie
+     76  Sąd Apelacyjny w Rzeszowie
+Appeal judgment year:
+  1998  1
+  1999  18
+  2000  15
+  2001  14
+  2002  19
+  2003  21
+  2004  29
+  2005  21
+  2006  24
+  2007  14
+  2008  19
+  2009  39
+  2010  40
+  2011  59
+  2012  880
+  2013  1526
+  2014  1377
+  2015  1139
+  2016  1044
+  2017  1044
+  2018  1021
+  2019  892
+  2020  697
+  2021  915
+  2022  1084
+  2023  752
+  2024  754
+  2025  480
+  2026  196
+Lower-court lookup status:
+  11551  Lower-court lookup skipped
+   1120  No judgment text
+    669  First-instance case number is anonymized
+    517  No lower-court reference found in text
+    277  Could not read first-instance case number
+Lower-court type:
+  11550  Sąd Okręgowy
+      1  Sąd Rejonowy-
+Lower-court case repertories (K = criminal, Ko = compensation, etc.):
+   9965  K
+   1580  Ko
+      4  AKa
+      1  ?
+      1  KO

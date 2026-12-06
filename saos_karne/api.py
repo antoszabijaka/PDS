@@ -44,12 +44,22 @@ class SaosClient:
             self._thread_local.session = session
         return session
 
-    def get_json(self, url: str, params: dict[str, Any] | None = None) -> Any:
-        """Odczytuje odpowiedź z cache albo pobiera ją, ponawia błędy i zapisuje wynik."""
+    def _cache_file(self, url: str, params: dict[str, Any] | None) -> Path:
         cache_key = hashlib.md5(
             (url + json.dumps(params, sort_keys=True)).encode()
         ).hexdigest()
-        cache_file = self.cache_dir / f"{cache_key}.json"
+        return self.cache_dir / f"{cache_key}.json"
+
+    def get_cached_json(self, url: str, params: dict[str, Any] | None = None) -> Any:
+        """Odczytuje odpowiedź z cache i zgłasza błąd, jeśli jej tam nie ma."""
+        cache_file = self._cache_file(url, params)
+        if not cache_file.is_file():
+            raise FileNotFoundError(f"Cached SAOS response does not exist: {cache_file}")
+        return json.loads(cache_file.read_text(encoding="utf-8"))
+
+    def get_json(self, url: str, params: dict[str, Any] | None = None) -> Any:
+        """Odczytuje odpowiedź z cache albo pobiera ją, ponawia błędy i zapisuje wynik."""
+        cache_file = self._cache_file(url, params)
         if cache_file.exists():
             return json.loads(cache_file.read_text(encoding="utf-8"))
 

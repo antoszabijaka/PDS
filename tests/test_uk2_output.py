@@ -1,9 +1,15 @@
+import csv
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from saos_karne.cli import parse_cached_appeals, write_uk2_json
+from saos_karne.cli import (
+    parse_cached_appeals,
+    parse_results_file,
+    write_uk2_json,
+)
+from saos_karne.api import API_URL, SaosClient
 
 
 class Uk2JsonOutputTests(unittest.TestCase):
@@ -87,6 +93,52 @@ class Uk2JsonOutputTests(unittest.TestCase):
 
         self.assertEqual(count, 1)
         self.assertEqual(result["metadane"]["id"], 42)
+
+    def test_parse_results_uses_only_unique_ids_from_csv_and_cache(self) -> None:
+        def judgment(judgment_id: int) -> dict:
+            return {
+                "data": {
+                    "id": judgment_id,
+                    "courtCases": [{"caseNumber": f"II AKa {judgment_id}/24"}],
+                    "judgmentDate": "2024-01-02",
+                    "judgmentType": "JUDGMENT",
+                    "division": {
+                        "court": {"name": "Sąd Apelacyjny"},
+                        "name": "II Wydział",
+                    },
+                    "textContent": "<html><body>No form</body></html>",
+                }
+            }
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            cache_dir = root / "cache"
+            cache_dir.mkdir()
+            results_file = root / "results.csv"
+            with results_file.open("w", encoding="utf-8", newline="") as file:
+                writer = csv.writer(file)
+                writer.writerow(["id", "appeal_case_number"])
+                writer.writerow([42, "II AKa 42/24"])
+                writer.writerow([42, "II AKa 42/24"])
+
+            client = SaosClient(cache_dir=cache_dir)
+            cache_file = client._cache_file(
+                f"{API_URL}/judgments/42",
+                None,
+            )
+            cache_file.write_text(
+                json.dumps(judgment(42)),
+                encoding="utf-8",
+            )
+
+            count = parse_results_file(results_file, cache_dir, root / "parsed")
+            result = json.loads(
+                (root / "parsed" / "42.json").read_text(encoding="utf-8")
+            )
+
+        self.assertEqual(count, 1)
+        self.assertEqual(result["metadane"]["id"], 42)
+        self.assertFalse((root / "parsed" / "43.json").exists())
 
 
 if __name__ == "__main__":

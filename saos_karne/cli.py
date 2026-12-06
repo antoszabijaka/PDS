@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from functools import partial
@@ -13,7 +14,7 @@ from .analysis import (
     analyze_judgment,
     scan_appeals,
 )
-from .api import SaosClient
+from .api import API_URL, SaosClient
 from .reports import write_analysis_reports, write_count_report
 from .text import repertory
 from uk2_parser import parse_judgment
@@ -95,6 +96,70 @@ def parse_cached_appeals(
     return len(cached_judgments)
 
 
+def parse_results_file(
+    results_file: Path,
+    cache_dir: Path,
+    output_dir: Path,
+) -> int:
+    """Parsuje orzeczenia wskazane w CSV, korzystając z ich pełnych danych w cache."""
+    if not results_file.is_file():
+        raise FileNotFoundError(f"Results CSV file does not exist: {results_file}")
+    if not cache_dir.is_dir():
+        raise FileNotFoundError(f"SAOS cache directory does not exist: {cache_dir}")
+
+    with results_file.open(encoding="utf-8-sig", newline="") as file:
+        reader = csv.DictReader(file)
+        if not reader.fieldnames or "id" not in reader.fieldnames:
+            raise ValueError(f"Results CSV must contain an 'id' column: {results_file}")
+        judgment_ids: list[str] = []
+        seen_ids: set[str] = set()
+        for line_number, row in enumerate(reader, start=2):
+            judgment_id = (row.get("id") or "").strip()
+            if not judgment_id:
+                raise ValueError(
+                    f"Missing judgment ID in {results_file} at line {line_number}"
+                )
+            if judgment_id not in seen_ids:
+                seen_ids.add(judgment_id)
+                judgment_ids.append(judgment_id)
+
+    print(
+        f"Reading {len(judgment_ids)} unique judgment IDs from {results_file.name}...",
+        flush=True,
+    )
+    if not judgment_ids:
+        return 0
+
+    client = SaosClient(cache_dir=cache_dir)
+    responses: dict[str, dict[str, Any]] = {}
+    missing_ids = []
+    for judgment_id in judgment_ids:
+        try:
+            responses[judgment_id] = client.get_cached_json(
+                f"{API_URL}/judgments/{judgment_id}"
+            )
+        except FileNotFoundError:
+            missing_ids.append(judgment_id)
+    if missing_ids:
+        raise FileNotFoundError(
+            "Full judgment details are missing from cache for IDs: "
+            + ", ".join(missing_ids)
+        )
+
+    print(f"Found cached details for all {len(judgment_ids)} selected judgments.", flush=True)
+    for index, judgment_id in enumerate(judgment_ids, 1):
+        output_file = _write_parsed_result(
+            judgment_id,
+            parse_judgment(responses[judgment_id]),
+            output_dir,
+        )
+        print(
+            f"[{index}/{len(judgment_ids)}] {judgment_id}: saved {output_file.name}",
+            flush=True,
+        )
+    return len(judgment_ids)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Tworzy parser argumentów terminala i definiuje dostępne tryby oraz opcje."""
     parser = argparse.ArgumentParser(
@@ -102,11 +167,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--mode",
-        choices=("sample", "all", "count", "parse-cache"),
+        choices=("sample", "all", "count", "parse-cache", "parse-results"),
         default="sample",
         help=(
             "sample: random sample; all: every AKa judgment; "
-            "count: count repertories; parse-cache: parse already cached judgments"
+            "count: count repertories; parse-cache: parse cached AKa judgments; "
+            "parse-results: parse judgments listed in a results CSV"
         ),
     )
     parser.add_argument(
@@ -174,6 +240,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="output directory (default: results next to the entry point)",
     )
+    parser.add_argument(
+        "--results-file",
+        type=Path,
+        help="CSV report to use as the judgment selection for parse-results mode",
+    )
     return parser
 
 
@@ -199,6 +270,10 @@ def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
         parser.error("--court must not be empty")
     if args.mode == "count" and args.uk2_output_dir is not None:
         parser.error("--uk2-output-dir cannot be used with count mode")
+    if args.mode == "parse-results" and args.results_file is None:
+        parser.error("--results-file is required with --mode parse-results")
+    if args.mode != "parse-results" and args.results_file is not None:
+        parser.error("--results-file can only be used with --mode parse-results")
 
 
 def run(args: argparse.Namespace, *, script_dir: Path) -> ScanResult | None:
@@ -213,6 +288,13 @@ def run(args: argparse.Namespace, *, script_dir: Path) -> ScanResult | None:
             uk2_output_dir,
             years=tuple(dict.fromkeys(args.years)),
             courts=tuple(dict.fromkeys(court.strip() for court in args.courts)),
+        )
+        return None
+    if args.mode == "parse-results":
+        parse_results_file(
+            args.results_file,
+            cache_dir,
+            uk2_output_dir,
         )
         return None
 

@@ -92,6 +92,13 @@ python .\eksploracja_sa_karne.py --mode parse-cache --uk2-output-dir .\results\u
 
 Możesz zawęzić przetwarzanie cache, np. `--year 2024 --court Warszawa`.
 
+Jeżeli chcesz sparsować tylko orzeczenia z konkretnego raportu CSV, użyj go
+jako listy identyfikatorów. Pełne teksty nadal są brane z cache:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode parse-results --results-file .\results\sa_aka_all_seed1.csv
+```
+
 Pozostałe opcje sterujące obejmują `--page-size`, `--max-per-page`, `--pause`,
 `--retries`, `--workers`, `--year`, `--court`, `--cache-dir` i `--output-dir`.
 Opisy i wartości domyślne są

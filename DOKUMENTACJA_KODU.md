@@ -34,6 +34,7 @@ Najważniejsze funkcje są pogrupowane według odpowiedzialności:
 | `_validate_args()` | Sprawdza zakresy wartości oraz niezgodne opcje. |
 | `run()` | Kieruje wykonaniem wybranego trybu i zapisuje wyniki. |
 | `parse_cached_appeals()` | Parsuje z cache pełne orzeczenia `AKa`, bez API. |
+| `parse_results_file()` | Bierze listę ID z CSV, a pełne dane orzeczeń z cache. |
 | `write_uk2_json()` | Zapisuje wynik parsera UK 2 dla jednego orzeczenia. |
 | `main()` | Łączy parsowanie argumentów, walidację i uruchomienie. |
 
@@ -42,6 +43,7 @@ Najważniejsze funkcje są pogrupowane według odpowiedzialności:
 | Funkcja | Co robi |
 |---|---|
 | `SaosClient.get_json()` | Odczytuje cache albo pobiera, ponawia i zapisuje odpowiedź API. |
+| `SaosClient.get_cached_json()` | Odczytuje wskazaną odpowiedź cache bez możliwości wywołania API. |
 | `SaosClient.search()` / `judgment()` | Wywołują odpowiednio wyszukiwarkę i szczegóły orzeczenia. |
 | `_judgment_matches_filters()` | Sprawdza datę i nazwę sądu na rekordzie SAOS. |
 | `scan_appeals()` | Skanuje strony i wybiera lub zlicza repertorium `AKa`. |
@@ -85,8 +87,10 @@ eksploracja_sa_karne.py
 ```
 
 W trybie `count` program kończy pracę po skanowaniu stron i nie pobiera
-szczegółów poszczególnych orzeczeń. W trybie `parse-cache` czyta istniejące
-pełne odpowiedzi z katalogu `cache\`; nie wykonuje żądań do API.
+szczegółów poszczególnych orzeczeń. W trybie `parse-cache` czyta istniejące pełne odpowiedzi z katalogu `cache\`; nie
+wykonuje żądań do API. `parse-results` ogranicza wybór do ID z raportu CSV i odczytuje odpowiadające
+im pliki szczegółów z cache. Sam raport zawiera tylko streszczenia i wyciągnięte
+pola, a cache jest dostępny bez ponownego łączenia się z API.
 
 ## Klient API i cache
 
@@ -120,6 +124,7 @@ liczone jako karne apelacje.
 - `all` skanuje wszystkie wybrane strony i zbiera wszystkie znalezione AKa.
 - `count` skanuje strony, ale nie pobiera osobnych szczegółów orzeczeń.
 - `parse-cache` parsuje pełne szczegóły, które są już zapisane lokalnie.
+- `parse-results` parsuje tylko orzeczenia wskazane przez CSV, korzystając z cache.
 
 Filtr `--year` jest wysyłany do SAOS jako zakres dat od najwcześniejszego do
 najpóźniejszego wybranego roku. Po otrzymaniu wyników skrypt sprawdza jeszcze
