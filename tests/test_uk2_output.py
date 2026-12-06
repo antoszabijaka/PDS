@@ -6,6 +6,7 @@ from pathlib import Path
 
 from saos_karne.cli import (
     explore_uk2_json,
+    organize_uk2_json,
     parse_cached_appeals,
     parse_results_file,
     write_uk2_json,
@@ -14,6 +15,44 @@ from saos_karne.api import API_URL, SaosClient
 
 
 class Uk2JsonOutputTests(unittest.TestCase):
+    def test_organize_uk2_json_copies_only_forms_by_year(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            uk2_dir = root / "uk2"
+            uk2_dir.mkdir()
+            (uk2_dir / "42.json").write_text(
+                json.dumps(
+                    {
+                        "metadane": {"data_orzeczenia": "2024-01-02"},
+                        "formularz_uk2": {"typ": "UK 2"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (uk2_dir / "43.json").write_text(
+                json.dumps(
+                    {
+                        "metadane": {"data_orzeczenia": "2023-01-02"},
+                        "blad": "Nie znaleziono formularza",
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            processed, summary_path = organize_uk2_json(
+                uk2_dir,
+                root / "results",
+            )
+
+            copied = root / "results" / "uk2_by_year" / "2024" / "42.json"
+            not_copied = root / "results" / "uk2_by_year" / "2023" / "43.json"
+            summary_text = summary_path.read_text(encoding="utf-8")
+            self.assertEqual(processed, 1)
+            self.assertTrue(copied.is_file())
+            self.assertFalse(not_copied.exists())
+            self.assertTrue((uk2_dir / "42.json").is_file())
+            self.assertIn("2024", summary_text)
+
     def test_explore_uk2_json_writes_csv_and_summary(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

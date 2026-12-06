@@ -153,11 +153,28 @@ Wyniki zapisują się jako `results\uk2_exploration.csv` oraz
 podmiot wnoszący apelację, kierunek i zakres zaskarzenia, liczbę zarzutów,
 wybrane wnioski i informację o błędach parsera.
 
+### Rozdzielenie JSON-ów UK 2 według lat
+
+Tryb organizujący domyślnie kopiuje tylko pliki zawierające formularz UK 2:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode organize-uk2
+```
+
+Powstaje katalog `results\uk2_by_year\` z podfolderami lat. To bezpieczniejsza
+wersja, ponieważ pliki źródłowe pozostają w `results\uk2\`.
+
+Przeniesienie zamiast kopiowania jest opcjonalne i jawne:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode organize-uk2 --move-uk2
+```
+
 ## Opcje
 
 | Opcja | Domyślnie | Znaczenie |
 |---|---:|---|
-| `--mode` | `sample` | `sample`, `count`, `all`, `parse-cache`, `parse-results` albo `explore-uk2` |
+| `--mode` | `sample` | `sample`, `count`, `all`, `parse-cache`, `parse-results`, `explore-uk2` albo `organize-uk2` |
 | `--sample-size` | `100` | Liczba orzeczeń w próbce; dotyczy trybu `sample` |
 | `--seed` | `1` | Ziarno losowania próbki |
 | `--max-per-page` | `5` | Limit AKa z jednej strony w próbce; `0` oznacza brak limitu |

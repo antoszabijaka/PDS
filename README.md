@@ -110,6 +110,20 @@ Domyślnie wczytywane są pliki z `results\uk2\`, a wyniki trafiają do
 `results\uk2_exploration.csv` i `results\uk2_exploration_summary.txt`.
 Opcje `--uk2-output-dir` i `--output-dir` pozwalają wskazać inne katalogi.
 
+Jeśli chcesz rozdzielić wyłącznie pliki z znalezionym formularzem UK 2 według
+lat, domyślnie kopiując, bez usuwania plików źródłowych:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode organize-uk2
+```
+
+Pliki trafiają do `results\uk2_by_year\<rok>\`. Dla świadomego przeniesienia
+(usuwa pliki z katalogu źródłowego) dodaj `--move-uk2`:
+
+```powershell
+python .\eksploracja_sa_karne.py --mode organize-uk2 --move-uk2
+```
+
 Pozostałe opcje sterujące obejmują `--page-size`, `--max-per-page`, `--pause`,
 `--retries`, `--workers`, `--year`, `--court`, `--cache-dir` i `--output-dir`.
 Opisy i wartości domyślne są

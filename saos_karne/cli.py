@@ -4,6 +4,7 @@ import argparse
 import collections
 import csv
 import json
+import shutil
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from functools import partial
 from pathlib import Path
@@ -349,6 +350,61 @@ def explore_uk2_json(
     return processed_count, csv_path, summary_path
 
 
+def organize_uk2_json(
+    uk2_dir: Path,
+    output_dir: Path,
+    *,
+    move: bool = False,
+) -> tuple[int, Path]:
+    """Kopiuje albo przenosi pliki z formularzem UK 2 do podfolderów lat."""
+    if not uk2_dir.is_dir():
+        raise FileNotFoundError(f"UK 2 JSON directory does not exist: {uk2_dir}")
+
+    destination = output_dir / "uk2_by_year"
+    destination.mkdir(parents=True, exist_ok=True)
+    copied_count = 0
+    years = collections.Counter()
+
+    for json_file in sorted(uk2_dir.glob("*.json")):
+        try:
+            result = json.loads(json_file.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            continue
+        if not isinstance(result, dict):
+            continue
+
+        form = result.get("formularz_uk2")
+        if not isinstance(form, dict) or not form:
+            continue
+
+        metadata = result.get("metadane") or {}
+        date = metadata.get("data_orzeczenia") if isinstance(metadata, dict) else None
+        year = str(date[:4]) if isinstance(date, str) and len(date) >= 4 and date[:4].isdigit() else "bez_daty"
+        year_dir = destination / year
+        year_dir.mkdir(parents=True, exist_ok=True)
+
+        target = year_dir / json_file.name
+        if move:
+            shutil.move(str(json_file), str(target))
+        elif target.resolve() != json_file.resolve():
+            shutil.copy2(json_file, target)
+
+        copied_count += 1
+        years[year] += 1
+
+    lines = [
+        f"Pliki {'przeniesione' if move else 'skopiowane'} z UK 2: {copied_count}",
+        f"Katalog wynikowy: {destination}",
+        "\n=== Liczba plików według lat ===",
+    ]
+    lines.extend(f"  {count:6}  {year}" for year, count in sorted(years.items()))
+    summary_path = output_dir / "uk2_by_year_summary.txt"
+    summary_path.write_text("\n".join(lines), encoding="utf-8")
+    print("\n" + "\n".join(lines))
+    print(f"\nSaved: {summary_path}")
+    return copied_count, summary_path
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Tworzy parser argumentów terminala i definiuje dostępne tryby oraz opcje."""
     parser = argparse.ArgumentParser(
@@ -356,13 +412,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--mode",
-        choices=("sample", "all", "count", "parse-cache", "parse-results", "explore-uk2"),
+        choices=("sample", "all", "count", "parse-cache", "parse-results", "explore-uk2", "organize-uk2"),
         default="sample",
         help=(
             "sample: random sample; all: every AKa judgment; "
             "count: count repertories; parse-cache: parse cached AKa judgments; "
             "parse-results: parse judgments listed in a results CSV; "
-            "explore-uk2: summarize parsed UK 2 JSON files"
+            "explore-uk2: summarize parsed UK 2 JSON files; "
+            "organize-uk2: copy or move UK 2 JSON files into year folders"
         ),
     )
     parser.add_argument(
@@ -435,6 +492,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="CSV report to use as the judgment selection for parse-results mode",
     )
+    parser.add_argument(
+        "--move-uk2",
+        action="store_true",
+        help="move instead of copy when organizing UK 2 JSON files",
+    )
     return parser
 
 
@@ -464,6 +526,8 @@ def _validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
         parser.error("--results-file is required with --mode parse-results")
     if args.mode != "parse-results" and args.results_file is not None:
         parser.error("--results-file can only be used with --mode parse-results")
+    if args.move_uk2 and args.mode != "organize-uk2":
+        parser.error("--move-uk2 can only be used with --mode organize-uk2")
 
 
 def run(args: argparse.Namespace, *, script_dir: Path) -> ScanResult | None:
@@ -472,6 +536,13 @@ def run(args: argparse.Namespace, *, script_dir: Path) -> ScanResult | None:
     output_dir = args.output_dir or script_dir / "results"
     output_dir.mkdir(parents=True, exist_ok=True)
     uk2_output_dir = args.uk2_output_dir or output_dir / "uk2"
+    if args.mode == "organize-uk2":
+        organize_uk2_json(
+            uk2_output_dir,
+            output_dir,
+            move=args.move_uk2,
+        )
+        return None
     if args.mode == "explore-uk2":
         explore_uk2_json(uk2_output_dir, output_dir)
         return None
